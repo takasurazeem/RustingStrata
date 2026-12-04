@@ -1,0 +1,6 @@
+UD-Q4_K_XL 400k-q8 (ctx 409600, kv q8): resident experts 7480/10240
+pp 409000: prefill 824.3 (824.3-824.3) tok/s | tg 64: decode 43.1 (43.1-43.1) tok/s
+UD-Q6_K 400k-q8 (ctx 409600, kv q8): resident experts 6240/10240
+pp 409000: prefill 830.9 (830.9-830.9) tok/s | tg 64: decode 63.2 (63.2-63.2) tok/s
+UD-Q4_K_XL 400k-f16 (ctx 409600, kv f16): resident experts 5577/10240
+pp 409000: prefill 770.0 (770.0-770.0) tok/s | tg 64: decode 56.3 (56.3-56.3) tok/s
