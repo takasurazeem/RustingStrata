@@ -1,0 +1,16 @@
+UD-Q4_K_XL 128k-f16 (ctx 131072, kv f16): resident experts 8520/10240 chunk chunk 4096
+   pp  16384: prefill 1381.8 (1381.8-1381.8) tok/s | tg 64: decode 103.2 (103.2-103.2) tok/s
+   pp  65536: prefill 2065.6 (2065.6-2065.6) tok/s | tg 64: decode 87.1 (87.1-87.1) tok/s
+   pp 131000: prefill 1736.5 (1736.5-1736.5) tok/s | tg 64: decode 97.6 (97.6-97.6) tok/s
+UD-Q4_K_XL 256k-q8 (ctx 262144, kv q8): resident experts 8342/10240 chunk chunk 4096
+   pp 262000: prefill 1205.3 (1205.3-1205.3) tok/s | tg 64: decode 84.7 (84.7-84.7) tok/s
+UD-Q4_K_XL 1m-q4 (ctx 1048576, kv q4): resident experts 6257/10240 chunk chunk 4096
+   pp 1048000: prefill 422.3 (422.3-422.3) tok/s | tg 64: decode 47.8 (47.8-47.8) tok/s
+UD-Q6_K 128k-f16 (ctx 131072, kv f16): resident experts 7120/10240 chunk chunk 4096
+   pp  16384: prefill 943.4 (943.4-943.4) tok/s | tg 64: decode 93.6 (93.6-93.6) tok/s
+   pp  65536: prefill 1828.8 (1828.8-1828.8) tok/s | tg 64: decode 55.1 (55.1-55.1) tok/s
+   pp 131000: prefill 1557.3 (1557.3-1557.3) tok/s | tg 64: decode 81.7 (81.7-81.7) tok/s
+UD-Q6_K 256k-q8 (ctx 262144, kv q8): resident experts 6986/10240 chunk chunk 4096
+   pp 262000: prefill 1109.3 (1109.3-1109.3) tok/s | tg 64: decode 76.1 (76.1-76.1) tok/s
+UD-Q6_K 1m-q4 (ctx 1048576, kv q4): resident experts 5226/10240 chunk chunk 4096
+   pp 1048000: prefill 410.6 (410.6-410.6) tok/s | tg 64: decode 46.5 (46.5-46.5) tok/s

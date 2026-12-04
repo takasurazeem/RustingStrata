@@ -1,0 +1,14 @@
+UD-Q4_K_XL base: pp 4096: prefill 2469.3 (1140.8-3797.8) tok/s | tg 128: decode 112.3 (108.8-115.7) tok/s | resident experts 9851/10240
+UD-Q4_K_XL mtp1: pp 4096: prefill 3737.6 (3686.7-3788.4) tok/s | tg 128: decode 115.2 (106.8-123.5) tok/s | resident experts 9780/10496
+UD-Q4_K_XL mtp2: pp 4096: prefill 3682.8 (3647.7-3717.8) tok/s | tg 128: decode 111.2 (97.6-124.9) tok/s | resident experts 9745/10496
+UD-Q4_K_XL mtp3: pp 4096: prefill 3700.6 (3656.4-3744.9) tok/s | tg 128: decode 112.0 (107.6-116.4) tok/s | resident experts 9717/10496
+UD-Q4_K_XL thr8: pp 4096: prefill 3700.7 (3655.3-3746.1) tok/s | tg 128: decode 103.1 (92.8-113.4) tok/s | resident experts 9851/10240
+UD-Q4_K_XL thr28: pp 4096: prefill 3739.6 (3663.3-3815.9) tok/s | tg 128: decode 91.3 (85.0-97.7) tok/s | resident experts 9851/10240
+UD-Q4_K_XL margin256: pp 4096: prefill 3712.0 (3614.4-3809.7) tok/s | tg 128: decode 103.1 (87.4-118.8) tok/s | resident experts 9982/10240
+UD-Q6_K base: pp 4096: prefill 1969.7 (776.0-3163.3) tok/s | tg 128: decode 102.2 (99.9-104.5) tok/s | resident experts 8253/10240
+UD-Q6_K mtp1: pp 4096: prefill 2969.4 (2946.3-2992.5) tok/s | tg 128: decode 104.7 (98.5-110.9) tok/s | resident experts 8131/10496
+UD-Q6_K mtp2: pp 4096: prefill 2972.4 (2942.0-3002.8) tok/s | tg 128: decode 95.0 (83.4-106.6) tok/s | resident experts 8103/10496
+UD-Q6_K mtp3: pp 4096: prefill 2950.2 (2887.4-3013.0) tok/s | tg 128: decode 103.7 (94.9-112.4) tok/s | resident experts 8077/10496
+UD-Q6_K thr8: pp 4096: prefill 3049.5 (3043.8-3055.2) tok/s | tg 128: decode 97.5 (87.3-107.6) tok/s | resident experts 8253/10240
+UD-Q6_K thr28: pp 4096: prefill 3048.7 (3034.7-3062.6) tok/s | tg 128: decode 92.1 (89.5-94.8) tok/s | resident experts 8253/10240
+UD-Q6_K margin256: pp 4096: prefill 3179.2 (3124.1-3234.4) tok/s | tg 128: decode 104.1 (103.8-104.4) tok/s | resident experts 8360/10240

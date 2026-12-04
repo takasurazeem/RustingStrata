@@ -1,0 +1,22 @@
+UD-Q4_K_XL greedy lru_cache       PASS   17.3s 812 tok
+UD-Q4_K_XL greedy merge_intervals PASS    3.0s 314 tok
+UD-Q4_K_XL greedy eval_expr       PASS   18.2s 2020 tok
+UD-Q4_K_XL greedy topo_sort       PASS    7.2s 792 tok
+UD-Q4_K_XL greedy roman           PASS   44.2s 4877 tok
+UD-Q4_K_XL greedy dijkstra        PASS    3.5s 376 tok
+UD-Q4_K_XL greedy rate_limiter    PASS    9.3s 1043 tok
+UD-Q4_K_XL greedy json_flatten    PASS   29.8s 3312 tok
+UD-Q4_K_XL greedy edit_distance   FAIL   72.9s 8192 tok
+UD-Q4_K_XL greedy word_wrap       PASS   11.6s 1297 tok
+UD-Q4_K_XL greedy: 9/10
+UD-Q6_K greedy lru_cache       PASS   12.4s 743 tok
+UD-Q6_K greedy merge_intervals PASS    5.0s 506 tok
+UD-Q6_K greedy eval_expr       PASS   25.3s 2654 tok
+UD-Q6_K greedy topo_sort       PASS    7.2s 715 tok
+UD-Q6_K greedy roman           PASS   16.8s 1761 tok
+UD-Q6_K greedy dijkstra        PASS    7.6s 800 tok
+UD-Q6_K greedy rate_limiter    PASS    4.2s 413 tok
+UD-Q6_K greedy json_flatten    PASS   21.7s 2302 tok
+UD-Q6_K greedy edit_distance   PASS   21.4s 2270 tok
+UD-Q6_K greedy word_wrap       PASS   15.7s 1646 tok
+UD-Q6_K greedy: 10/10

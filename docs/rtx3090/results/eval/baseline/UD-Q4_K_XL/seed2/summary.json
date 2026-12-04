@@ -1,0 +1,151 @@
+{
+ "label": "UD-Q4_K_XL seed2",
+ "seed": 2,
+ "passed": 7,
+ "total": 10,
+ "results": [
+  {
+   "task": "lru_cache",
+   "pass": true,
+   "secs": 5.7,
+   "completion_tokens": 664,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "merge_intervals",
+   "pass": true,
+   "secs": 2.1,
+   "completion_tokens": 239,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "eval_expr",
+   "pass": true,
+   "secs": 21.3,
+   "completion_tokens": 2420,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "topo_sort",
+   "pass": true,
+   "secs": 9.2,
+   "completion_tokens": 1048,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "roman",
+   "pass": false,
+   "secs": 24.1,
+   "completion_tokens": 2706,
+   "finish": "stop",
+   "error": "Traceback (most recent call last):\n  File \"/tmp/tmplo8uzwi3.py\", line 116, in <module>\n    assert from_roman(to_roman(n)) == n\n           ~~~~~~~~~~^^^^^^^^^^^^^\n  File \"/tmp/tmplo8uzwi3.py\", line 108, in from_roman\n    if to_roman(total) != s:\n       ~~~~~~~~^^^^^^^\n  File \"/tmp/tmplo8uzwi3.py\", line 64, in to_roman\n    raise ValueError(\n        f\"Roman numerals are only defined for {MIN_ROMAN}..{MAX_ROMAN}, got {n}\"\n    )\nValueError: Roman numerals are only defined for 1..3999, got -1\n"
+  },
+  {
+   "task": "dijkstra",
+   "pass": true,
+   "secs": 4.0,
+   "completion_tokens": 460,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "rate_limiter",
+   "pass": true,
+   "secs": 8.8,
+   "completion_tokens": 995,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "json_flatten",
+   "pass": false,
+   "secs": 8.2,
+   "completion_tokens": 939,
+   "finish": "stop",
+   "error": "Traceback (most recent call last):\n  File \"/tmp/tmpr831zb25.py\", line 52, in <module>\n    assert flatten({}) == {}\n           ^^^^^^^^^^^^^^^^^\nAssertionError\n"
+  },
+  {
+   "task": "edit_distance",
+   "pass": false,
+   "secs": 73.1,
+   "completion_tokens": 8192,
+   "finish": "length",
+   "error": "  File \"/tmp/tmps5gn2l9d.py\", line 1\n    ```python\n    ^\nSyntaxError: invalid syntax\n"
+  },
+  {
+   "task": "word_wrap",
+   "pass": true,
+   "secs": 38.3,
+   "completion_tokens": 4267,
+   "finish": "stop",
+   "error": ""
+  }
+ ],
+ "rescored": 8,
+ "rescored_results": [
+  [
+   "lru_cache",
+   true,
+   "stop",
+   664
+  ],
+  [
+   "merge_intervals",
+   true,
+   "stop",
+   239
+  ],
+  [
+   "eval_expr",
+   true,
+   "stop",
+   2420
+  ],
+  [
+   "topo_sort",
+   true,
+   "stop",
+   1048
+  ],
+  [
+   "roman",
+   false,
+   "stop",
+   2706
+  ],
+  [
+   "dijkstra",
+   true,
+   "stop",
+   460
+  ],
+  [
+   "rate_limiter",
+   true,
+   "stop",
+   995
+  ],
+  [
+   "json_flatten",
+   true,
+   "stop",
+   939
+  ],
+  [
+   "edit_distance",
+   false,
+   "length",
+   8192
+  ],
+  [
+   "word_wrap",
+   true,
+   "stop",
+   4267
+  ]
+ ]
+}

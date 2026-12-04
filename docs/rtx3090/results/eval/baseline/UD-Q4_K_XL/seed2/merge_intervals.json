@@ -1,0 +1,10 @@
+{
+ "task": "merge_intervals",
+ "pass": true,
+ "secs": 2.1,
+ "completion_tokens": 239,
+ "finish": "stop",
+ "error": "",
+ "reasoning": "Simple merge intervals.\n\nWrite function.",
+ "content": "```python\nfrom typing import List\n\n\ndef merge_intervals(intervals: List[List[int]]) -> List[List[int]]:\n    \"\"\"\n    Merge all overlapping or touching closed intervals.\n\n    Args:\n        intervals: A list of closed intervals [start, end]. May be unsorted\n                   and may be empty.\n\n    Returns:\n        A new list of merged intervals sorted by start.\n    \"\"\"\n    if not intervals:\n        return []\n\n    # Work with copies so the input is never mutated.\n    normalized = [[int(iv[0]), int(iv[1])] for iv in intervals]\n    normalized.sort(key=lambda iv: (iv[0], iv[1]))\n\n    merged: List[List[int]] = []\n    for start, end in normalized:\n        if merged and start <= merged[-1][1]:\n            # Overlapping or touching: extend the previous interval.\n            if end > merged[-1][1]:\n                merged[-1][1] = end\n        else:\n            merged.append([start, end])\n\n    return merged\n```"
+}

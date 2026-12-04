@@ -1,0 +1,19 @@
+[03:45:03] cuda device 0: NVIDIA GeForce RTX 3090, sm_86
+[03:45:07] cuda shared memory: opt-in 101376 B per block, attn_decode_gqa*: 2112 B static, dynamic max 73728 B, carveout default
+[03:45:07] cuda shared memory: opt-in 101376 B per block, attn_prefill_*: 0 B static, dynamic max 72704 B, carveout default
+[03:45:07] cuda shared memory: opt-in 101376 B per block, gemvn_*: 8192 B static, dynamic max 101376 B, carveout default
+[03:45:07] cuda shared memory: opt-in 101376 B per block, mla_attn*: 0 B static, dynamic max 101376 B, carveout default
+[03:45:07] warning: not calibrated on this machine, so the prefill chunk, MTP drafts and the short-prompt threshold are defaults: run `rustingstrata calibrate --model ~/models/Qwen4-35B-A3B/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf` (once per model; `--samples` bounds the run)
+[03:45:07] expert profile: ~/.cache/rusting_strata/profile-qwen4exp-40x256-912.f32
+[03:45:10] plan: weights+state+scratch 6304 MB (KV 2560 MB for 131072 tokens, prefill 1166 MB), expert slots 16973 MB, resident experts 8520/10240
+[03:45:10] expert traffic: 17.6 MB per layer active set (top-8), 637.5 MB per token over 40 MoE layers
+[03:45:10] settings: ctx 131072, kv f16, chunk 4096 (default), mtp 0 (flag), short 32 (default), threads 20 (default), cache-ram 4096 MB
+pp  16384: prefill 1381.8 (1381.8-1381.8) tok/s | tg 64: decode 103.2 (103.2-103.2) tok/s
+[03:45:22] expert traffic: 637.5 MB/token -> 69.0 GB/s at 103.2 tok/s
+pp  65536: prefill 2065.6 (2065.6-2065.6) tok/s | tg 64: decode 87.1 (87.1-87.1) tok/s
+[03:45:55] expert traffic: 637.5 MB/token -> 58.2 GB/s at 87.1 tok/s
+pp 131000: prefill 1736.5 (1736.5-1736.5) tok/s | tg 64: decode 97.6 (97.6-97.6) tok/s
+[03:47:11] expert traffic: 637.5 MB/token -> 65.2 GB/s at 97.6 tok/s
+[03:47:11] expert hit rate 98.3% (1041 misses), cache swaps 860
+[03:47:11] worker busy 1282.3 µs/token, worker stalls 0
+[03:47:11] mailbox traffic: 80 GPU writes, 7680 host routing reads (fast path off, 8520/10240 experts resident)

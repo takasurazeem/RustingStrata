@@ -1,0 +1,151 @@
+{
+ "label": "UD-Q4_K_XL greedy",
+ "seed": null,
+ "passed": 9,
+ "total": 10,
+ "results": [
+  {
+   "task": "lru_cache",
+   "pass": true,
+   "secs": 11.7,
+   "completion_tokens": 729,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "merge_intervals",
+   "pass": true,
+   "secs": 3.1,
+   "completion_tokens": 319,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "eval_expr",
+   "pass": true,
+   "secs": 20.4,
+   "completion_tokens": 2283,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "topo_sort",
+   "pass": true,
+   "secs": 8.2,
+   "completion_tokens": 911,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "roman",
+   "pass": true,
+   "secs": 16.3,
+   "completion_tokens": 1852,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "dijkstra",
+   "pass": true,
+   "secs": 4.0,
+   "completion_tokens": 443,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "rate_limiter",
+   "pass": true,
+   "secs": 9.8,
+   "completion_tokens": 1118,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "json_flatten",
+   "pass": false,
+   "secs": 46.1,
+   "completion_tokens": 5218,
+   "finish": "stop",
+   "error": "Traceback (most recent call last):\n  File \"/tmp/tmpcro2wrz8.py\", line 52, in <module>\n    assert flatten({}) == {}\n           ^^^^^^^^^^^^^^^^^\nAssertionError\n"
+  },
+  {
+   "task": "edit_distance",
+   "pass": true,
+   "secs": 31.6,
+   "completion_tokens": 3610,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "word_wrap",
+   "pass": true,
+   "secs": 24.4,
+   "completion_tokens": 2762,
+   "finish": "stop",
+   "error": ""
+  }
+ ],
+ "rescored": 10,
+ "rescored_results": [
+  [
+   "lru_cache",
+   true,
+   "stop",
+   729
+  ],
+  [
+   "merge_intervals",
+   true,
+   "stop",
+   319
+  ],
+  [
+   "eval_expr",
+   true,
+   "stop",
+   2283
+  ],
+  [
+   "topo_sort",
+   true,
+   "stop",
+   911
+  ],
+  [
+   "roman",
+   true,
+   "stop",
+   1852
+  ],
+  [
+   "dijkstra",
+   true,
+   "stop",
+   443
+  ],
+  [
+   "rate_limiter",
+   true,
+   "stop",
+   1118
+  ],
+  [
+   "json_flatten",
+   true,
+   "stop",
+   5218
+  ],
+  [
+   "edit_distance",
+   true,
+   "stop",
+   3610
+  ],
+  [
+   "word_wrap",
+   true,
+   "stop",
+   2762
+  ]
+ ]
+}

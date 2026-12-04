@@ -1,0 +1,10 @@
+{
+ "task": "merge_intervals",
+ "pass": true,
+ "secs": 4.4,
+ "completion_tokens": 467,
+ "finish": "stop",
+ "error": "",
+ "reasoning": "Simple implementation.\n\nHandle empty input. Merge overlapping or touching intervals (touching means end >= next start).\n\nReturn list of lists sorted by start.\n\nLet me write it.\n\nEdge: intervals may be given as lists; normalize. Maybe validate? Keep simple but robust.\n\nI'll write:\n\n```python\nfrom typing import List\n\ndef merge_intervals(intervals: List[List[int]]) -> List[List[int]]:\n    if not intervals:\n        return []\n    normalized = sorted((int(a), int(b)) for a, b in intervals)\n    merged = []\n    for start, end in normalized:\n        if merged and start <= merged[-1][1]:\n            if end > merged[-1][1]:\n                merged[-1][1] = end\n        else:\n            merged.append([start, end])\n    return merged\n```\n\nThat's it. Maybe add docstring.",
+ "content": "```python\nfrom typing import List\n\n\ndef merge_intervals(intervals: List[List[int]]) -> List[List[int]]:\n    \"\"\"\n    Merge all overlapping or touching closed intervals.\n\n    Args:\n        intervals: A list of closed intervals [start, end]. May be unsorted\n                   and may be empty.\n\n    Returns:\n        A new list of merged intervals, sorted by start.\n\n    Example:\n        >>> merge_intervals([[1, 3], [2, 6], [8, 10], [10, 12]])\n        [[1, 6], [8, 12]]\n    \"\"\"\n    if not intervals:\n        return []\n\n    # Normalize to (start, end) tuples and sort by start, then by end.\n    normalized = sorted((int(start), int(end)) for start, end in intervals)\n\n    merged: List[List[int]] = []\n    for start, end in normalized:\n        if merged and start <= merged[-1][1]:\n            # Overlapping or touching: extend the current interval if needed.\n            if end > merged[-1][1]:\n                merged[-1][1] = end\n        else:\n            merged.append([start, end])\n\n    return merged\n```"
+}

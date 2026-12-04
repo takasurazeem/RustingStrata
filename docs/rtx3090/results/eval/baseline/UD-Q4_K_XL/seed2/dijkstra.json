@@ -1,0 +1,10 @@
+{
+ "task": "dijkstra",
+ "pass": true,
+ "secs": 4.0,
+ "completion_tokens": 460,
+ "finish": "stop",
+ "error": "",
+ "reasoning": null,
+ "content": "```python\nimport heapq\nfrom collections import defaultdict\n\n\ndef shortest_path(edges: list[tuple[str, str, int]], start: str, goal: str) -> tuple[int, list[str]] | None:\n    \"\"\"\n    Find the cheapest path in a directed graph with non-negative edge weights.\n\n    Args:\n        edges: list of (source, destination, weight) triples.\n        start: source node.\n        goal: destination node.\n\n    Returns:\n        (total_cost, path) where path is the list of nodes from start to goal,\n        or None if goal is unreachable from start.\n        If start == goal, returns (0, [start]).\n    \"\"\"\n    if start == goal:\n        return (0, [start])\n\n    graph = defaultdict(list)\n    nodes = {start, goal}\n    for src, dst, weight in edges:\n        w = weight\n        if w < 0:\n            raise ValueError(\"negative edge weights are not supported\")\n        graph[src].append((dst, w))\n        nodes.add(src)\n        nodes.add(dst)\n\n    if start not in nodes or goal not in nodes:\n        return None\n\n    # Dijkstra's algorithm\n    dist = {start: 0}\n    prev = {}\n    visited = set()\n    heap = [(0, start)]\n\n    while heap:\n        d, node = heapq.heappop(heap)\n        if node in visited:\n            continue\n        visited.add(node)\n\n        if node == goal:\n            break\n\n        for neighbor, weight in graph.get(node, ()):\n            nd = d + weight\n            if neighbor not in dist or nd < dist[neighbor]:\n                dist[neighbor] = nd\n                prev[neighbor] = node\n                heapq.heappush(heap, (nd, neighbor))\n\n    if goal not in dist:\n        return None\n\n    # Reconstruct path\n    path = [goal]\n    while path[-1] != start:\n        path.append(prev[path[-1]])\n    path.reverse()\n\n    return (dist[goal], path)\n```"
+}

@@ -1,0 +1,151 @@
+{
+ "label": "UD-Q6_K seed1",
+ "seed": 1,
+ "passed": 10,
+ "total": 10,
+ "results": [
+  {
+   "task": "lru_cache",
+   "pass": true,
+   "secs": 7.2,
+   "completion_tokens": 751,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "merge_intervals",
+   "pass": true,
+   "secs": 4.4,
+   "completion_tokens": 467,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "eval_expr",
+   "pass": true,
+   "secs": 20.8,
+   "completion_tokens": 2161,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "topo_sort",
+   "pass": true,
+   "secs": 7.2,
+   "completion_tokens": 729,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "roman",
+   "pass": true,
+   "secs": 26.7,
+   "completion_tokens": 2663,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "dijkstra",
+   "pass": true,
+   "secs": 9.3,
+   "completion_tokens": 983,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "rate_limiter",
+   "pass": true,
+   "secs": 7.8,
+   "completion_tokens": 806,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "json_flatten",
+   "pass": true,
+   "secs": 20.9,
+   "completion_tokens": 2198,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "edit_distance",
+   "pass": true,
+   "secs": 40.5,
+   "completion_tokens": 4186,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "word_wrap",
+   "pass": true,
+   "secs": 13.9,
+   "completion_tokens": 1445,
+   "finish": "stop",
+   "error": ""
+  }
+ ],
+ "rescored": 10,
+ "rescored_results": [
+  [
+   "lru_cache",
+   true,
+   "stop",
+   751
+  ],
+  [
+   "merge_intervals",
+   true,
+   "stop",
+   467
+  ],
+  [
+   "eval_expr",
+   true,
+   "stop",
+   2161
+  ],
+  [
+   "topo_sort",
+   true,
+   "stop",
+   729
+  ],
+  [
+   "roman",
+   true,
+   "stop",
+   2663
+  ],
+  [
+   "dijkstra",
+   true,
+   "stop",
+   983
+  ],
+  [
+   "rate_limiter",
+   true,
+   "stop",
+   806
+  ],
+  [
+   "json_flatten",
+   true,
+   "stop",
+   2198
+  ],
+  [
+   "edit_distance",
+   true,
+   "stop",
+   4186
+  ],
+  [
+   "word_wrap",
+   true,
+   "stop",
+   1445
+  ]
+ ]
+}

@@ -1,0 +1,88 @@
+UD-Q4_K_XL greedy lru_cache       PASS   11.7s 729 tok
+UD-Q4_K_XL greedy merge_intervals PASS    3.1s 319 tok
+UD-Q4_K_XL greedy eval_expr       PASS   20.4s 2283 tok
+UD-Q4_K_XL greedy topo_sort       PASS    8.2s 911 tok
+UD-Q4_K_XL greedy roman           PASS   16.3s 1852 tok
+UD-Q4_K_XL greedy dijkstra        PASS    4.0s 443 tok
+UD-Q4_K_XL greedy rate_limiter    PASS    9.8s 1118 tok
+UD-Q4_K_XL greedy json_flatten    FAIL   46.1s 5218 tok
+UD-Q4_K_XL greedy edit_distance   PASS   31.6s 3610 tok
+UD-Q4_K_XL greedy word_wrap       PASS   24.4s 2762 tok
+UD-Q4_K_XL greedy: 9/10
+UD-Q4_K_XL seed1 lru_cache       PASS    6.4s 742 tok
+UD-Q4_K_XL seed1 merge_intervals PASS    2.7s 307 tok
+UD-Q4_K_XL seed1 eval_expr       PASS   24.2s 2729 tok
+UD-Q4_K_XL seed1 topo_sort       PASS    7.5s 846 tok
+UD-Q4_K_XL seed1 roman           FAIL   19.0s 2137 tok
+UD-Q4_K_XL seed1 dijkstra        PASS   10.2s 1155 tok
+UD-Q4_K_XL seed1 rate_limiter    PASS   13.9s 1565 tok
+UD-Q4_K_XL seed1 json_flatten    FAIL    9.0s 1030 tok
+UD-Q4_K_XL seed1 edit_distance   FAIL   73.1s 8192 tok
+UD-Q4_K_XL seed1 word_wrap       PASS   22.1s 2469 tok
+UD-Q4_K_XL seed1: 7/10
+UD-Q4_K_XL seed2 lru_cache       PASS    5.7s 664 tok
+UD-Q4_K_XL seed2 merge_intervals PASS    2.1s 239 tok
+UD-Q4_K_XL seed2 eval_expr       PASS   21.3s 2420 tok
+UD-Q4_K_XL seed2 topo_sort       PASS    9.2s 1048 tok
+UD-Q4_K_XL seed2 roman           FAIL   24.1s 2706 tok
+UD-Q4_K_XL seed2 dijkstra        PASS    4.0s 460 tok
+UD-Q4_K_XL seed2 rate_limiter    PASS    8.8s 995 tok
+UD-Q4_K_XL seed2 json_flatten    FAIL    8.2s 939 tok
+UD-Q4_K_XL seed2 edit_distance   FAIL   73.1s 8192 tok
+UD-Q4_K_XL seed2 word_wrap       PASS   38.3s 4267 tok
+UD-Q4_K_XL seed2: 7/10
+UD-Q4_K_XL seed3 lru_cache       PASS    7.2s 824 tok
+UD-Q4_K_XL seed3 merge_intervals PASS    2.3s 259 tok
+UD-Q4_K_XL seed3 eval_expr       PASS   22.9s 2603 tok
+UD-Q4_K_XL seed3 topo_sort       PASS    8.1s 917 tok
+UD-Q4_K_XL seed3 roman           PASS   24.0s 2705 tok
+UD-Q4_K_XL seed3 dijkstra        PASS    8.7s 1000 tok
+UD-Q4_K_XL seed3 rate_limiter    PASS    4.3s 484 tok
+UD-Q4_K_XL seed3 json_flatten    FAIL    8.3s 957 tok
+UD-Q4_K_XL seed3 edit_distance   FAIL   73.5s 8192 tok
+UD-Q4_K_XL seed3 word_wrap       PASS   36.4s 4081 tok
+UD-Q4_K_XL seed3: 8/10
+UD-Q6_K greedy lru_cache       PASS   15.5s 671 tok
+UD-Q6_K greedy merge_intervals PASS    4.8s 451 tok
+UD-Q6_K greedy eval_expr       PASS   19.3s 1934 tok
+UD-Q6_K greedy topo_sort       PASS    9.6s 959 tok
+UD-Q6_K greedy roman           PASS   19.0s 1951 tok
+UD-Q6_K greedy dijkstra        PASS    8.5s 888 tok
+UD-Q6_K greedy rate_limiter    PASS    7.6s 778 tok
+UD-Q6_K greedy json_flatten    PASS   23.1s 2448 tok
+UD-Q6_K greedy edit_distance   PASS   31.8s 3382 tok
+UD-Q6_K greedy word_wrap       PASS   14.5s 1526 tok
+UD-Q6_K greedy: 10/10
+UD-Q6_K seed1 lru_cache       PASS    7.2s 751 tok
+UD-Q6_K seed1 merge_intervals PASS    4.4s 467 tok
+UD-Q6_K seed1 eval_expr       PASS   20.8s 2161 tok
+UD-Q6_K seed1 topo_sort       PASS    7.2s 729 tok
+UD-Q6_K seed1 roman           PASS   26.7s 2663 tok
+UD-Q6_K seed1 dijkstra        PASS    9.3s 983 tok
+UD-Q6_K seed1 rate_limiter    PASS    7.8s 806 tok
+UD-Q6_K seed1 json_flatten    PASS   20.9s 2198 tok
+UD-Q6_K seed1 edit_distance   PASS   40.5s 4186 tok
+UD-Q6_K seed1 word_wrap       PASS   13.9s 1445 tok
+UD-Q6_K seed1: 10/10
+UD-Q6_K seed2 lru_cache       PASS   12.2s 1290 tok
+UD-Q6_K seed2 merge_intervals FAIL    3.3s 334 tok
+UD-Q6_K seed2 eval_expr       FAIL   21.8s 2325 tok
+UD-Q6_K seed2 topo_sort       PASS    9.2s 978 tok
+UD-Q6_K seed2 roman           PASS   23.8s 2493 tok
+UD-Q6_K seed2 dijkstra        PASS   10.1s 1095 tok
+UD-Q6_K seed2 rate_limiter    PASS    6.6s 696 tok
+UD-Q6_K seed2 json_flatten    PASS   10.7s 1150 tok
+UD-Q6_K seed2 edit_distance   PASS   17.6s 1884 tok
+UD-Q6_K seed2 word_wrap       PASS   34.6s 3596 tok
+UD-Q6_K seed2: 8/10
+UD-Q6_K seed3 lru_cache       PASS    8.2s 859 tok
+UD-Q6_K seed3 merge_intervals PASS    6.6s 702 tok
+UD-Q6_K seed3 eval_expr       PASS   22.0s 2341 tok
+UD-Q6_K seed3 topo_sort       FAIL    5.7s 586 tok
+UD-Q6_K seed3 roman           PASS   32.8s 3418 tok
+UD-Q6_K seed3 dijkstra        PASS    9.8s 1060 tok
+UD-Q6_K seed3 rate_limiter    PASS    4.8s 513 tok
+UD-Q6_K seed3 json_flatten    FAIL   67.6s 7118 tok
+UD-Q6_K seed3 edit_distance   PASS   14.3s 1553 tok
+UD-Q6_K seed3 word_wrap       PASS   16.0s 1715 tok
+UD-Q6_K seed3: 8/10

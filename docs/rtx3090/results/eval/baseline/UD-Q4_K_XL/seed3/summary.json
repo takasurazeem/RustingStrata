@@ -1,0 +1,151 @@
+{
+ "label": "UD-Q4_K_XL seed3",
+ "seed": 3,
+ "passed": 8,
+ "total": 10,
+ "results": [
+  {
+   "task": "lru_cache",
+   "pass": true,
+   "secs": 7.2,
+   "completion_tokens": 824,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "merge_intervals",
+   "pass": true,
+   "secs": 2.3,
+   "completion_tokens": 259,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "eval_expr",
+   "pass": true,
+   "secs": 22.9,
+   "completion_tokens": 2603,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "topo_sort",
+   "pass": true,
+   "secs": 8.1,
+   "completion_tokens": 917,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "roman",
+   "pass": true,
+   "secs": 24.0,
+   "completion_tokens": 2705,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "dijkstra",
+   "pass": true,
+   "secs": 8.7,
+   "completion_tokens": 1000,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "rate_limiter",
+   "pass": true,
+   "secs": 4.3,
+   "completion_tokens": 484,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "json_flatten",
+   "pass": false,
+   "secs": 8.3,
+   "completion_tokens": 957,
+   "finish": "stop",
+   "error": "Traceback (most recent call last):\n  File \"/tmp/tmpv6q555v1.py\", line 47, in <module>\n    assert flatten({}) == {}\n           ^^^^^^^^^^^^^^^^^\nAssertionError\n"
+  },
+  {
+   "task": "edit_distance",
+   "pass": false,
+   "secs": 73.5,
+   "completion_tokens": 8192,
+   "finish": "length",
+   "error": "Traceback (most recent call last):\n  File \"/tmp/tmppnxsq9aa.py\", line 9, in <module>\n    dist, ops = edit_script(a, b)\n                ^^^^^^^^^^^\nNameError: name 'edit_script' is not defined\n"
+  },
+  {
+   "task": "word_wrap",
+   "pass": true,
+   "secs": 36.4,
+   "completion_tokens": 4081,
+   "finish": "stop",
+   "error": ""
+  }
+ ],
+ "rescored": 9,
+ "rescored_results": [
+  [
+   "lru_cache",
+   true,
+   "stop",
+   824
+  ],
+  [
+   "merge_intervals",
+   true,
+   "stop",
+   259
+  ],
+  [
+   "eval_expr",
+   true,
+   "stop",
+   2603
+  ],
+  [
+   "topo_sort",
+   true,
+   "stop",
+   917
+  ],
+  [
+   "roman",
+   true,
+   "stop",
+   2705
+  ],
+  [
+   "dijkstra",
+   true,
+   "stop",
+   1000
+  ],
+  [
+   "rate_limiter",
+   true,
+   "stop",
+   484
+  ],
+  [
+   "json_flatten",
+   true,
+   "stop",
+   957
+  ],
+  [
+   "edit_distance",
+   false,
+   "length",
+   8192
+  ],
+  [
+   "word_wrap",
+   true,
+   "stop",
+   4081
+  ]
+ ]
+}

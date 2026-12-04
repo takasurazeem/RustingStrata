@@ -139,6 +139,7 @@ CPU with integer kernels instead, the mode for a machine without a usable GPU (s
   several GPUs.
 - [CALIBRATION.md](docs/CALIBRATION.md): the budgeted search, task corpora, the `spec` sweep and the JSON file.
 - [MODELS.md](docs/MODELS.md): supported architectures and GGUF types, notes and caveats for each model.
+- [RTX3090.md](docs/RTX3090.md): Qwen4-35B-A3B on an RTX 3090: Q4_K_XL vs Q6_K coding quality, accuracy, tuning, and speed up to 1M context.
 - [BENCHMARKS.md](docs/BENCHMARKS.md): every model against llama.cpp; older runs are in the
   [benchmark history](docs/README.md#benchmark-history).
 - [HOSTING.md](docs/HOSTING.md): running a server for other people.

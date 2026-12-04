@@ -1,0 +1,151 @@
+{
+ "label": "UD-Q6_K seed2",
+ "seed": 2,
+ "passed": 8,
+ "total": 10,
+ "results": [
+  {
+   "task": "lru_cache",
+   "pass": true,
+   "secs": 12.2,
+   "completion_tokens": 1290,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "merge_intervals",
+   "pass": false,
+   "secs": 3.3,
+   "completion_tokens": 334,
+   "finish": "stop",
+   "error": "  File \"/tmp/tmpahgo61u6.py\", line 21\n    normalized = sorted((int(iv[0]), int(iv[1]) for iv in intervals),\n                                                ^^^\nSyntaxError: invalid syntax\n"
+  },
+  {
+   "task": "eval_expr",
+   "pass": false,
+   "secs": 21.8,
+   "completion_tokens": 2325,
+   "finish": "stop",
+   "error": "timeout"
+  },
+  {
+   "task": "topo_sort",
+   "pass": true,
+   "secs": 9.2,
+   "completion_tokens": 978,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "roman",
+   "pass": true,
+   "secs": 23.8,
+   "completion_tokens": 2493,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "dijkstra",
+   "pass": true,
+   "secs": 10.1,
+   "completion_tokens": 1095,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "rate_limiter",
+   "pass": true,
+   "secs": 6.6,
+   "completion_tokens": 696,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "json_flatten",
+   "pass": true,
+   "secs": 10.7,
+   "completion_tokens": 1150,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "edit_distance",
+   "pass": true,
+   "secs": 17.6,
+   "completion_tokens": 1884,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "word_wrap",
+   "pass": true,
+   "secs": 34.6,
+   "completion_tokens": 3596,
+   "finish": "stop",
+   "error": ""
+  }
+ ],
+ "rescored": 8,
+ "rescored_results": [
+  [
+   "lru_cache",
+   true,
+   "stop",
+   1290
+  ],
+  [
+   "merge_intervals",
+   false,
+   "stop",
+   334
+  ],
+  [
+   "eval_expr",
+   false,
+   "stop",
+   2325
+  ],
+  [
+   "topo_sort",
+   true,
+   "stop",
+   978
+  ],
+  [
+   "roman",
+   true,
+   "stop",
+   2493
+  ],
+  [
+   "dijkstra",
+   true,
+   "stop",
+   1095
+  ],
+  [
+   "rate_limiter",
+   true,
+   "stop",
+   696
+  ],
+  [
+   "json_flatten",
+   true,
+   "stop",
+   1150
+  ],
+  [
+   "edit_distance",
+   true,
+   "stop",
+   1884
+  ],
+  [
+   "word_wrap",
+   true,
+   "stop",
+   3596
+  ]
+ ]
+}

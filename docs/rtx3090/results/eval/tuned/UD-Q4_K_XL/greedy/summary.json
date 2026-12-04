@@ -1,0 +1,151 @@
+{
+ "label": "UD-Q4_K_XL greedy",
+ "seed": null,
+ "passed": 9,
+ "total": 10,
+ "results": [
+  {
+   "task": "lru_cache",
+   "pass": true,
+   "secs": 17.3,
+   "completion_tokens": 812,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "merge_intervals",
+   "pass": true,
+   "secs": 3.0,
+   "completion_tokens": 314,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "eval_expr",
+   "pass": true,
+   "secs": 18.2,
+   "completion_tokens": 2020,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "topo_sort",
+   "pass": true,
+   "secs": 7.2,
+   "completion_tokens": 792,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "roman",
+   "pass": true,
+   "secs": 44.2,
+   "completion_tokens": 4877,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "dijkstra",
+   "pass": true,
+   "secs": 3.5,
+   "completion_tokens": 376,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "rate_limiter",
+   "pass": true,
+   "secs": 9.3,
+   "completion_tokens": 1043,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "json_flatten",
+   "pass": true,
+   "secs": 29.8,
+   "completion_tokens": 3312,
+   "finish": "stop",
+   "error": ""
+  },
+  {
+   "task": "edit_distance",
+   "pass": false,
+   "secs": 72.9,
+   "completion_tokens": 8192,
+   "finish": "length",
+   "error": "Traceback (most recent call last):\n  File \"/tmp/tmp576i__h5.py\", line 9, in <module>\n    dist, ops = edit_script(a, b)\n                ^^^^^^^^^^^\nNameError: name 'edit_script' is not defined\n"
+  },
+  {
+   "task": "word_wrap",
+   "pass": true,
+   "secs": 11.6,
+   "completion_tokens": 1297,
+   "finish": "stop",
+   "error": ""
+  }
+ ],
+ "rescored": 9,
+ "rescored_results": [
+  [
+   "lru_cache",
+   true,
+   "stop",
+   812
+  ],
+  [
+   "merge_intervals",
+   true,
+   "stop",
+   314
+  ],
+  [
+   "eval_expr",
+   true,
+   "stop",
+   2020
+  ],
+  [
+   "topo_sort",
+   true,
+   "stop",
+   792
+  ],
+  [
+   "roman",
+   true,
+   "stop",
+   4877
+  ],
+  [
+   "dijkstra",
+   true,
+   "stop",
+   376
+  ],
+  [
+   "rate_limiter",
+   true,
+   "stop",
+   1043
+  ],
+  [
+   "json_flatten",
+   true,
+   "stop",
+   3312
+  ],
+  [
+   "edit_distance",
+   false,
+   "length",
+   8192
+  ],
+  [
+   "word_wrap",
+   true,
+   "stop",
+   1297
+  ]
+ ]
+}

@@ -1,0 +1,10 @@
+{
+ "task": "dijkstra",
+ "pass": true,
+ "secs": 3.5,
+ "completion_tokens": 376,
+ "finish": "stop",
+ "error": "",
+ "reasoning": null,
+ "content": "```python\nimport heapq\nfrom collections import defaultdict\n\n\ndef shortest_path(edges: list[tuple[str, str, int]], start: str, goal: str) -> tuple[int, list[str]] | None:\n    \"\"\"\n    Find the cheapest path in a directed graph with non-negative edge weights.\n\n    Args:\n        edges: list of (source, destination, weight) tuples.\n        start: source node.\n        goal: destination node.\n\n    Returns:\n        (total_cost, path) where path is the list of nodes from start to goal,\n        or None if the goal is unreachable from start.\n    \"\"\"\n    if start == goal:\n        return (0, [start])\n\n    adj = defaultdict(list)\n    for u, v, w in edges:\n        if w < 0:\n            raise ValueError(\"edge weights must be non-negative\")\n        adj[u].append((v, w))\n\n    dist = {start: 0}\n    prev = {}\n    visited = set()\n    heap = [(0, start)]\n\n    while heap:\n        d, u = heapq.heappop(heap)\n        if u in visited:\n            continue\n        visited.add(u)\n        if u == goal:\n            path = [goal]\n            while path[-1] != start:\n                path.append(prev[path[-1]])\n            path.reverse()\n            return (d, path)\n        for v, w in adj.get(u, ()):\n            nd = d + w\n            if nd < dist.get(v, float(\"inf\")):\n                dist[v] = nd\n                prev[v] = u\n                heapq.heappush(heap, (nd, v))\n\n    return None\n```"
+}

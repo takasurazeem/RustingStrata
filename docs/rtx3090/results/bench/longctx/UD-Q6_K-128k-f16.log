@@ -1,0 +1,19 @@
+[04:34:52] cuda device 0: NVIDIA GeForce RTX 3090, sm_86
+[04:34:52] cuda shared memory: opt-in 101376 B per block, attn_decode_gqa*: 2112 B static, dynamic max 73728 B, carveout default
+[04:34:52] cuda shared memory: opt-in 101376 B per block, attn_prefill_*: 0 B static, dynamic max 72704 B, carveout default
+[04:34:52] cuda shared memory: opt-in 101376 B per block, gemvn_*: 8192 B static, dynamic max 101376 B, carveout default
+[04:34:52] cuda shared memory: opt-in 101376 B per block, mla_attn*: 0 B static, dynamic max 101376 B, carveout default
+[04:34:52] warning: not calibrated on this machine, so the prefill chunk, MTP drafts and the short-prompt threshold are defaults: run `rustingstrata calibrate --model ~/models/Qwen4-35B-A3B/UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00001-of-00002.gguf` (once per model; `--samples` bounds the run)
+[04:34:53] expert profile: ~/.cache/rusting_strata/profile-qwen4exp-40x256-912.f32
+[04:34:57] plan: weights+state+scratch 6496 MB (KV 2560 MB for 131072 tokens, prefill 1213 MB), expert slots 16765 MB, resident experts 7120/10240
+[04:34:57] expert traffic: 19.7 MB per layer active set (top-8), 753.5 MB per token over 40 MoE layers
+[04:34:57] settings: ctx 131072, kv f16, chunk 4096 (default), mtp 0 (flag), short 32 (default), threads 20 (default), cache-ram 4096 MB
+pp  16384: prefill 943.4 (943.4-943.4) tok/s | tg 64: decode 93.6 (93.6-93.6) tok/s
+[04:35:15] expert traffic: 753.5 MB/token -> 73.9 GB/s at 93.6 tok/s
+pp  65536: prefill 1828.8 (1828.8-1828.8) tok/s | tg 64: decode 55.1 (55.1-55.1) tok/s
+[04:35:52] expert traffic: 753.5 MB/token -> 43.5 GB/s at 55.1 tok/s
+pp 131000: prefill 1557.3 (1557.3-1557.3) tok/s | tg 64: decode 81.7 (81.7-81.7) tok/s
+[04:37:17] expert traffic: 753.5 MB/token -> 64.5 GB/s at 81.7 tok/s
+[04:37:17] expert hit rate 95.4% (2854 misses), cache swaps 1609
+[04:37:17] worker busy 4087.4 µs/token, worker stalls 0
+[04:37:17] mailbox traffic: 80 GPU writes, 7680 host routing reads (fast path off, 7120/10240 experts resident)
