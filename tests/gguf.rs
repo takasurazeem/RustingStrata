@@ -172,6 +172,28 @@ fn shard(name: &str, v: f32) -> Vec<u8> {
     b
 }
 
+/// One 4-float F32 tensor `name` holding `v`, with optional `split.count` / `split.no` (u16) metadata.
+fn shard_meta(name: &str, v: f32, count: Option<u16>, no: Option<u16>) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend(b"GGUF");
+    b.extend(3u32.to_le_bytes());
+    b.extend(1u64.to_le_bytes()); // tensors
+    b.extend(((count.is_some() as u64) + (no.is_some() as u64)).to_le_bytes()); // kv
+    if let Some(count) = count { w_str(&mut b, "split.count"); b.extend(2u32.to_le_bytes()); b.extend(count.to_le_bytes()); }
+    if let Some(no) = no { w_str(&mut b, "split.no"); b.extend(2u32.to_le_bytes()); b.extend(no.to_le_bytes()); }
+    w_str(&mut b, name);
+    b.extend(1u32.to_le_bytes());
+    b.extend(4u64.to_le_bytes());
+    b.extend(0u32.to_le_bytes());
+    b.extend(0u64.to_le_bytes());
+    while b.len() % 32 != 0 { b.push(0); }
+    for _ in 0..4 { b.extend(v.to_le_bytes()); }
+    b
+}
+
+/// A two-shard file carrying `split.no`; `shard()` itself emits no `split.no`.
+fn shard_no(name: &str, v: f32, no: u16) -> Vec<u8> { shard_meta(name, v, Some(2), Some(no)) }
+
 #[test]
 fn opens_split_model() {
     let d = std::env::temp_dir().join(format!("strata-{}-split", std::process::id()));
@@ -188,6 +210,120 @@ fn opens_split_model() {
     for (n, v) in [("a", 1.5f32), ("b", 2.5)] {
         assert_eq!(f32::from_le_bytes(g.bytes(&g.tensors[n])[12..16].try_into().unwrap()), v, "{n}");
     }
+}
+
+/// The second shard is in another folder and `--ple` names it; both shards carry their real `split.no`.
+#[test]
+fn split_shard_from_ple() {
+    let d = std::env::temp_dir().join(format!("strata-{}-split-ple", std::process::id()));
+    std::fs::create_dir_all(d.join("x")).unwrap();
+    let (p1, p2) = (d.join("m-00001-of-00002.gguf"), d.join("x/m-00002-of-00002.gguf"));
+    std::fs::write(&p1, shard_no("a", 1.5, 0)).unwrap();
+    std::fs::write(&p2, shard_no("b", 2.5, 1)).unwrap();
+    let e = Gguf::open_with_ple(&p1, Default::default(), None).err().unwrap();
+    let g = Gguf::open_with_ple(&p1, Default::default(), Some(p2));
+    assert!(format!("{e:#}").contains("--ple"), "{e:#}");
+    assert_eq!(g.unwrap().tensors.len(), 2);
+    std::fs::remove_dir_all(&d).ok();
+
+    // A real last shard in another folder still loads; `--ple` is used once for the one missing shard.
+    let d = std::env::temp_dir().join(format!("strata-{}-split-ple-last", std::process::id()));
+    std::fs::create_dir_all(d.join("x")).unwrap();
+    let p1 = d.join("m-00001-of-00003.gguf");
+    let p3 = d.join("x/m-00003-of-00003.gguf");
+    std::fs::write(&p1, shard_meta("a", 1.5, Some(3), Some(0))).unwrap();
+    std::fs::write(&d.join("m-00002-of-00003.gguf"), shard_meta("b", 2.5, Some(3), Some(1))).unwrap();
+    std::fs::write(&p3, shard_meta("c", 3.5, Some(3), Some(2))).unwrap();
+    let g = Gguf::open_with_ple(&p1, Default::default(), Some(p3)).unwrap();
+    std::fs::remove_dir_all(&d).ok();
+    assert_eq!(g.tensors.len(), 3);
+}
+
+/// A standalone n-gram GGUF (`split.no = 0`, no `split.count`) named by `--ple` may replace a missing last shard.
+#[test]
+fn split_shard_from_ple_standalone_ngram() {
+    let d = std::env::temp_dir().join(format!("strata-{}-split-ple-ngram", std::process::id()));
+    std::fs::create_dir_all(d.join("x")).unwrap();
+    let p1 = d.join("m-00001-of-00002.gguf");
+    let ple = d.join("x/standalone-q8-ngram.gguf");
+    std::fs::write(&p1, shard_no("a", 1.5, 0)).unwrap();
+    std::fs::write(&ple, shard_meta("per_layer_token_embd.weight", 2.5, None, Some(0))).unwrap();
+    let g = Gguf::open_with_ple(&p1, Default::default(), Some(ple.clone())).unwrap();
+    std::fs::remove_dir_all(&d).ok();
+    assert_eq!(g.tensors.len(), 2);
+    assert_eq!(f32::from_le_bytes(g.bytes(&g.tensors["a"])[12..16].try_into().unwrap()), 1.5);
+    assert_eq!(f32::from_le_bytes(g.bytes(&g.tensors["per_layer_token_embd.weight"])[12..16].try_into().unwrap()), 2.5);
+    assert_eq!(g.file_of(&g.tensors["per_layer_token_embd.weight"]).0, ple.as_path());
+}
+
+/// The standalone exemption is for the last shard only: a middle shard cannot be an n-gram file.
+#[test]
+fn rejects_standalone_ple_for_middle_shard() {
+    let d = std::env::temp_dir().join(format!("strata-{}-split-ple-middle", std::process::id()));
+    std::fs::create_dir_all(d.join("x")).unwrap();
+    let p1 = d.join("m-00001-of-00003.gguf");
+    let ple = d.join("x/standalone-q8-ngram.gguf");
+    std::fs::write(&p1, shard_meta("a", 1.5, Some(3), Some(0))).unwrap();
+    std::fs::write(&ple, shard_meta("per_layer_token_embd.weight", 2.5, None, Some(0))).unwrap();
+    let e = Gguf::open_with_ple(&p1, Default::default(), Some(ple)).err().unwrap();
+    std::fs::remove_dir_all(&d).ok();
+    assert!(format!("{e:#}").contains("not shard 2 of 3"), "{e:#}");
+}
+
+/// `split.no = 0` alone is not enough: the `--ple` file must actually hold the n-gram table.
+#[test]
+fn rejects_ple_without_ngram_tensor() {
+    let d = std::env::temp_dir().join(format!("strata-{}-split-ple-no-tensor", std::process::id()));
+    std::fs::create_dir_all(d.join("x")).unwrap();
+    let p1 = d.join("m-00001-of-00002.gguf");
+    let ple = d.join("x/not-a-ple.gguf");
+    std::fs::write(&p1, shard_no("a", 1.5, 0)).unwrap();
+    std::fs::write(&ple, shard_meta("b", 2.5, None, Some(0))).unwrap();
+    let e = Gguf::open_with_ple(&p1, Default::default(), Some(ple)).err().unwrap();
+    std::fs::remove_dir_all(&d).ok();
+    assert!(format!("{e:#}").contains("not shard 2 of 2"), "{e:#}");
+}
+
+/// A `--ple` file with a wrong non-zero `split.no` is rejected like any other wrong shard.
+#[test]
+fn rejects_ple_with_wrong_split_no() {
+    let d = std::env::temp_dir().join(format!("strata-{}-split-ple-bad-no", std::process::id()));
+    std::fs::create_dir_all(d.join("x")).unwrap();
+    let p1 = d.join("m-00001-of-00002.gguf");
+    let ple = d.join("x/wrong-ple.gguf");
+    std::fs::write(&p1, shard_no("a", 1.5, 0)).unwrap();
+    std::fs::write(&ple, shard_meta("per_layer_token_embd.weight", 2.5, None, Some(2))).unwrap();
+    let e = Gguf::open_with_ple(&p1, Default::default(), Some(ple)).err().unwrap();
+    std::fs::remove_dir_all(&d).ok();
+    assert!(format!("{e:#}").contains("not shard 2 of 2"), "{e:#}");
+}
+
+/// One `--ple` file is consumed once: a second missing shard fails with an actionable message.
+#[test]
+fn rejects_second_shard_sharing_one_ple() {
+    let d = std::env::temp_dir().join(format!("strata-{}-split-ple-twice", std::process::id()));
+    std::fs::create_dir_all(d.join("x")).unwrap();
+    let p1 = d.join("m-00001-of-00003.gguf");
+    let ple = d.join("x/remote-shard-2.gguf");
+    std::fs::write(&p1, shard_meta("a", 1.5, Some(3), Some(0))).unwrap();
+    std::fs::write(&ple, shard_meta("b", 2.5, Some(3), Some(1))).unwrap();
+    let e = Gguf::open_with_ple(&p1, Default::default(), Some(ple)).err().unwrap();
+    std::fs::remove_dir_all(&d).ok();
+    assert!(format!("{e:#}").contains("shard 3 of 3"), "{e:#}");
+    assert!(format!("{e:#}").contains("--ple"), "{e:#}");
+}
+
+/// Folder-resolved shards keep strict `split.no` validation: a wrong shard 2 is still rejected.
+#[test]
+fn rejects_wrong_folder_shard_split_no() {
+    let d = std::env::temp_dir().join(format!("strata-{}-split-bad-no", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let (p1, p2) = (d.join("m-00001-of-00002.gguf"), d.join("m-00002-of-00002.gguf"));
+    std::fs::write(&p1, shard_no("a", 1.5, 0)).unwrap();
+    std::fs::write(&p2, shard_no("b", 2.5, 0)).unwrap();
+    let e = Gguf::open(&p1).err().unwrap();
+    std::fs::remove_dir_all(&d).ok();
+    assert!(format!("{e:#}").contains("not shard 2 of 2"), "{e:#}");
 }
 
 #[test]
@@ -308,8 +444,9 @@ fn qwen4_syn(tag: &str, tensors: &[(&str, [u64; 2], u32)]) -> Gguf {
     b.extend(b"GGUF");
     b.extend(3u32.to_le_bytes());
     b.extend((tensors.len() as u64).to_le_bytes());
-    b.extend(9u64.to_le_bytes()); // kv
+    b.extend(10u64.to_le_bytes()); // kv
     w_str(&mut b, "general.architecture"); b.extend(8u32.to_le_bytes()); w_str(&mut b, "qwen4exp");
+    kv_u32(&mut b, "qwen4exp.hyper_connection.low_rank", 3);
     kv_u32(&mut b, "qwen4exp.block_count", 1);
     kv_u32(&mut b, "qwen4exp.embedding_length", 8);
     kv_u32(&mut b, "qwen4exp.attention.head_count", 2);
@@ -341,7 +478,7 @@ fn qwen4_syn(tag: &str, tensors: &[(&str, [u64; 2], u32)]) -> Gguf {
     g
 }
 
-/// `hc_attn_down_inject` splits into `hc_attn_down` (rows - hc_n) and `hc_attn_inject` (the last hc_n rows).
+/// `hc_attn_down_inject` splits into `hc_attn_down` (the first low_rank rows) and `hc_attn_inject` (the last hc_n rows).
 #[test]
 fn qwen4_down_inject_splits() {
     let g = qwen4_syn("qwen4-di", &[("blk.0.hc_attn_down_inject.weight", [4, 5], 0), ("blk.0.hc_ffn_down_inject.weight", [4, 5], 0),
@@ -362,6 +499,18 @@ fn qwen4_without_down_inject_loads() {
     let g = qwen4_syn("qwen4-nodi", &[("token_embd.weight", [8, 16], 0)]);
     let w = Weights::new(&g).unwrap();
     assert!(w.get("blk.0.hc_attn_down.weight").is_err());
+}
+
+/// A standalone MTP companion file: the target has no nextn metadata, and the companion's blk.{n_layer} is split too.
+#[test]
+fn qwen4_companion_down_inject_splits() {
+    let g = qwen4_syn("qwen4-tgt", &[("token_embd.weight", [8, 16], 0)]);
+    let aux = qwen4_syn("qwen4-mtp", &[("blk.1.hc_attn_down_inject.weight", [4, 5], 0), ("blk.1.hc_ffn_down_inject.weight", [4, 5], 0)]);
+    let w = Weights::new_with_aux(&g, Some(&aux)).unwrap();
+    for m in ["attn", "ffn"] {
+        assert_eq!(w.get(&format!("blk.1.hc_{m}_down.weight")).unwrap().rows, 3, "{m}");
+        assert_eq!(w.get(&format!("blk.1.hc_{m}_inject.weight")).unwrap().rows, 2, "{m}");
+    }
 }
 
 /// A fused tensor with an unknown ggml type is an error from the load, not a silently skipped layer.

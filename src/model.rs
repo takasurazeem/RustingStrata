@@ -343,7 +343,8 @@ impl<'a> Model<'a> {
                 let eps = f("dflash.attention.layer_norm_rms_epsilon").unwrap_or(cfg.eps);
                 let sliding_window = u("dflash.attention.sliding_window").unwrap_or(0);
                 let input_embedding_scale = f("dflash.input_embedding_scale").unwrap_or(1.0);
-                let output_multiplier = f("dflash.output_multiplier").unwrap_or(1.0);
+                // llama.cpp's converter writes the same value as `dflash.logit_scale`.
+                let output_multiplier = f("dflash.output_multiplier").or_else(|| f("dflash.logit_scale")).unwrap_or(1.0);
                 let conv_kernel_size = u("dflash.conv_kernel_size").unwrap_or(0);
                 let conv_group_size = u("dflash.conv_group_size").unwrap_or(0);
                 let selector_rank = u("dflash.selector_rank").unwrap_or(0);
@@ -668,7 +669,8 @@ impl<'a> Model<'a> {
             };
             Self::hc_write(&mut r, &mix, &inj);
             let (h, inj) = self.hc_read(&r, &format!("blk.{il}.hc_ffn_"));
-            Self::hc_write(&mut r, &self.moe(il, &h), &inj);
+            let ffn = if c.is_moe_layer(il) { self.moe(il, &h) } else { self.dense_ffn(il, &h) };
+            Self::hc_write(&mut r, &ffn, &inj);
         }
         st.pos += 1;
         st.rope_pos = [rope_pos[0] + 1; 4];
@@ -1159,6 +1161,7 @@ pub fn load_lora(path: &str, scale: f32) -> anyhow::Result<Lora> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::make_qwen3;
 
     fn w_str(b: &mut Vec<u8>, s: &str) { b.extend((s.len() as u64).to_le_bytes()); b.extend(s.as_bytes()); }
 
@@ -1200,7 +1203,8 @@ mod tests {
     fn dense_lora_is_baked() {
         let Some(m) = std::env::var_os("STRATA_MODEL").filter(|m| Path::new(m).exists()) else { return };
         let g = Gguf::open(Path::new(&m)).unwrap();
-        let name = "blk.0.attn_output.weight";
+        // The first block that has it: the default model's blk.0 is DeltaNet, which has ssm_out instead.
+        let name = &(0..g.tensors.len()).map(|i| format!("blk.{i}.attn_output.weight")).find(|n| g.tensors.contains_key(n)).unwrap();
         let (base, out_dim, in_dim) = { let m0 = Model::load(&g).unwrap(); let t = m0.w.get(name).unwrap(); (t.to_f32(), t.rows, t.cols) };
         let rank = 3;
         let a: Vec<f32> = (0..rank * in_dim).map(|i| ((i * 7 % 13) as f32 - 6.0) * 1e-3).collect();
@@ -1826,63 +1830,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    fn make_qwen3(path: &Path, seed_off: usize) {
-        let mut kvs = Vec::new();
-        let w_s = |b: &mut Vec<u8>, s: &str| { b.extend((s.len() as u64).to_le_bytes()); b.extend(s.as_bytes()); };
-        let w_kv = |b: &mut Vec<u8>, k: &str, t: u32, p: &[u8]| { w_s(b, k); b.extend(t.to_le_bytes()); b.extend(p); };
-        let s = |b: &mut Vec<u8>, k: &str, v: &str| { let mut p = Vec::new(); w_s(&mut p, v); w_kv(b, k, 8, &p); };
-        s(&mut kvs, "general.architecture", "qwen3");
-        w_kv(&mut kvs, "qwen3.block_count", 4, &1u32.to_le_bytes());
-        w_kv(&mut kvs, "qwen3.embedding_length", 4, &64u32.to_le_bytes());
-        w_kv(&mut kvs, "qwen3.feed_forward_length", 4, &64u32.to_le_bytes());
-        w_kv(&mut kvs, "qwen3.attention.head_count", 4, &1u32.to_le_bytes());
-        w_kv(&mut kvs, "qwen3.attention.head_count_kv", 4, &1u32.to_le_bytes());
-        w_kv(&mut kvs, "qwen3.attention.key_length", 4, &64u32.to_le_bytes());
-        w_kv(&mut kvs, "qwen3.attention.layer_norm_rms_epsilon", 6, &1e-6f32.to_le_bytes());
-
-        let mut hdr = Vec::new();
-        let mut body = Vec::new();
-        let mut seed = 1 + seed_off;
-        let mut add_t = |name: &str, dims: &[u64], scale: f32| {
-            w_s(&mut hdr, name);
-            hdr.extend((dims.len() as u32).to_le_bytes());
-            for &d in dims { hdr.extend(d.to_le_bytes()); }
-            hdr.extend(0u32.to_le_bytes());
-            hdr.extend((body.len() as u64).to_le_bytes());
-            let n: usize = dims.iter().product::<u64>() as usize;
-            for i in 0..n {
-                let v = if scale == 0.0 { 1.0f32 } else { (((seed * 29 + i * 13 + 3) % 89) as f32 - 44.0) * scale };
-                body.extend_from_slice(&v.to_le_bytes());
-            }
-            seed += 1;
-            while body.len() % 32 != 0 { body.push(0); }
-        };
-        add_t("token_embd.weight", &[64, 8], 0.02);
-        add_t("output_norm.weight", &[64], 0.0);
-        add_t("output.weight", &[64, 8], 0.02);
-        add_t("blk.0.attn_norm.weight", &[64], 0.0);
-        add_t("blk.0.ffn_norm.weight", &[64], 0.0);
-        add_t("blk.0.attn_q_norm.weight", &[64], 0.0);
-        add_t("blk.0.attn_k_norm.weight", &[64], 0.0);
-        add_t("blk.0.attn_q.weight", &[64, 64], 0.01);
-        add_t("blk.0.attn_k.weight", &[64, 64], 0.01);
-        add_t("blk.0.attn_v.weight", &[64, 64], 0.01);
-        add_t("blk.0.attn_output.weight", &[64, 64], 0.01);
-        add_t("blk.0.ffn_gate.weight", &[64, 64], 0.01);
-        add_t("blk.0.ffn_up.weight", &[64, 64], 0.01);
-        add_t("blk.0.ffn_down.weight", &[64, 64], 0.01);
-        let mut gg = Vec::new();
-        gg.extend(b"GGUF");
-        gg.extend(3u32.to_le_bytes());
-        gg.extend(14u64.to_le_bytes());
-        gg.extend(8u64.to_le_bytes());
-        gg.extend(kvs);
-        gg.extend(hdr);
-        while gg.len() % 32 != 0 { gg.push(0); }
-        gg.extend(body);
-        std::fs::write(path, &gg).unwrap();
-    }
-
     /// The fast CPU path adds a LoRA's delta at run time (`lora_add`), once per product in `mv` and in `mm`, as
     /// the baked weights would: W x + mult B (A x).
     #[test]
@@ -2014,8 +1961,9 @@ mod tests {
             assert_eq!(base_toks, spec_toks);
 
             // Now test when external draft model has different weights (forces rejections and state rollbacks).
-            make_qwen3(&pd, 42);
-            let gd2 = Gguf::open(&pd).unwrap();
+            let rejection_draft = dir.join("draft-rejection.gguf");
+            make_qwen3(&rejection_draft, 42);
+            let gd2 = Gguf::open(&rejection_draft).unwrap();
             let m2 = Model::load_with_aux(&gt, Some(&gd2), &[]).unwrap();
             if let Ok(bk3) = crate::backend::open(None, 0) {
                 let mut gm_diff = crate::gpu_model::GpuModel::load(&m2, bk3, 64, 0, 0, 3).unwrap();
