@@ -3750,6 +3750,9 @@ impl<'a> GpuModel<'a> {
     /// Whether this part's experts are all in VRAM and the backend takes `mb = 0`: no worker request, no mailbox
     /// write or read, no `record`, no `adapt` (issue #34 R2). Recomputed on every call (after the load and after every
     /// `adapt`), so the flag can never disagree with the placement tables.
+    /// VRAM held by this part's prefill scratch, which grows with the chunk (0 without one).
+    pub fn prefill_scratch_bytes(&self) -> usize { self.pf.as_ref().map_or(0, |p| p.bytes()) }
+
     pub fn expert_fast_path(&self) -> bool {
         self.cache.as_ref().is_some_and(|c| c.fully_resident()) && self.gpu.moe_mailbox_optional()
     }

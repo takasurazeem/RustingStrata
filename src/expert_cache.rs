@@ -202,6 +202,11 @@ impl ExpertCache {
     /// `adapt` can all be skipped (the fast path of issue #34 R2).
     pub fn fully_resident(&self) -> bool { self.total_experts() > 0 && self.resident_count() == self.total_experts() }
 
+    /// VRAM the experts still on the CPU would take as slots: what stands between this cache and `fully_resident`.
+    pub fn missing_bytes(&self) -> usize {
+        self.layers.iter().flatten().map(|l| l.table.iter().filter(|&&s| s < 0).count() * self.pools[l.pool].slot_bytes).sum()
+    }
+
     /// Layers this cache holds (the model's, up to the MTP layer with a draft head).
     pub fn layers_len(&self) -> usize { self.layers.len() }
 

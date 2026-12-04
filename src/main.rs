@@ -657,6 +657,8 @@ impl Engine {
         };
         let (ns, k) = if self.parallel > 1 { (self.parallel, 0) } else { (1, mtp) };
         let mut bk = Some(bk);
+        // Shrinking the default chunk to fit every expert in VRAM (`fit_chunk`) applies only to a chunk nobody chose.
+        let fit = auto_chunk && get("chunk").is_none() && std::env::var_os("STRATA_NO_FIT_CHUNK").is_none();
         let mut g = loop {
             match GpuModel::load_split_margins(m, bk.take().unwrap(), self.ctx, self.chunk(), &margins, split.as_deref(), k, ns) {
                 // The prefill scratch grows with the chunk: when the default or calibrated chunk runs VRAM out or
@@ -664,6 +666,16 @@ impl Engine {
                 Err(e) if auto_chunk && self.chunk() > 512 && vram_short(&e) => {
                     let half = self.chunk() / 2;
                     say!("prefill chunk {} leaves too little VRAM, loading again with {half} (--chunk sets it)", self.chunk());
+                    self.chunk = Some(half);
+                    bk = Some(backend::open_all(self.backend.as_deref(), &self.device)?);
+                }
+                Ok(g) if fit => {
+                    let missing: usize = g.parts().filter_map(|p| p.cache.as_ref()).map(|c| c.missing_bytes()).sum();
+                    let scratch: usize = g.parts().map(|p| p.prefill_scratch_bytes()).sum();
+                    let Some(half) = fit_chunk(self.chunk(), missing, scratch) else { break g };
+                    say!("prefill chunk {} leaves {} MB of experts on the CPU; loading again with {half} so they all fit \
+                          in VRAM (fast path; --chunk or STRATA_NO_FIT_CHUNK=1 keeps the chunk)", self.chunk(), missing >> 20);
+                    drop(g);
                     self.chunk = Some(half);
                     bk = Some(backend::open_all(self.backend.as_deref(), &self.device)?);
                 }
@@ -880,6 +892,18 @@ fn seed(s: Option<u64>) -> u64 {
 
 /// Whether a load failed for VRAM: the driver's out-of-memory error (CUDA, HIP, Vulkan) or `GpuModel::load`'s check
 /// that the loaded model leaves the margin free.
+/// The smallest chunk `fit_chunk` goes down to: below it prefill slows more than the fast path gains.
+const FIT_CHUNK_MIN: usize = 1024;
+
+/// The chunk to load again with so every expert fits in VRAM, or `None` to keep this load. `missing` is the VRAM the
+/// experts left on the CPU need, `scratch` what the prefill scratch takes at `chunk`. The scratch is roughly linear
+/// in the chunk: on Qwen4-35B-A3B it is 1166 MB at 4096 and 371 MB at 1024, so going down to 1024 frees about 0.7 of
+/// it. Halve only while that can close the gap (an RTX 3090 with Q4_K_XL: 778 MB missing -> 10240/10240 resident,
+/// decode 112 -> 121 tok/s); a model far from fitting keeps the default and its faster prefill.
+fn fit_chunk(chunk: usize, missing: usize, scratch: usize) -> Option<usize> {
+    (missing > 0 && chunk > FIT_CHUNK_MIN && missing * 10 <= scratch * 7).then(|| (chunk / 2).max(FIT_CHUNK_MIN))
+}
+
 fn vram_short(e: &anyhow::Error) -> bool {
     let s = format!("{e:#}").to_lowercase();
     ["out_of_memory", "out of memory", "outofmemory", "out_of_device_memory", "of vram free, under the"].iter().any(|k| s.contains(k))
@@ -5506,6 +5530,19 @@ mod calibrate_cli_tests {
         // Own-arch models have only the chunk knob.
         let own = build_space("inkling2_loop", &s, false);
         assert_eq!(own.iter().map(|k| k.name.as_str()).collect::<Vec<_>>(), vec!["chunk"]);
+    }
+
+    #[test]
+    fn fit_chunk_halves_only_when_the_scratch_can_close_the_gap() {
+        const MB: usize = 1 << 20;
+        // RTX 3090, Qwen4 Q4_K_XL: 4096 -> 2048 -> 1024, then every expert is resident.
+        assert_eq!(super::fit_chunk(4096, 778 * MB, 1166 * MB), Some(2048));
+        assert_eq!(super::fit_chunk(2048, 264 * MB, 636 * MB), Some(1024));
+        assert_eq!(super::fit_chunk(1024, 10 * MB, 371 * MB), None, "never below FIT_CHUNK_MIN");
+        // Already resident, or too far to fit (Q6_K: ~4 GB on the CPU): keep the chunk.
+        assert_eq!(super::fit_chunk(4096, 0, 1166 * MB), None);
+        assert_eq!(super::fit_chunk(4096, 4000 * MB, 1166 * MB), None);
+        assert_eq!(super::fit_chunk(1536, 100 * MB, 400 * MB), Some(1024), "halving stops at the floor");
     }
 
     #[test]
