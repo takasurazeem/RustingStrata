@@ -1,0 +1,35 @@
+[11:51:50] listening on http://127.0.0.1:8091/ (models folder: ~/.local/share/rusting_strata/models)
+[11:51:50] loading ~/models/Qwen4-35B-A3B/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
+[11:51:51] reading 23573 MB of Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf into the page cache in the background
+[11:51:51] cuda device 0: NVIDIA GeForce RTX 3090, sm_86
+[11:51:51] note: not calibrated on this machine, the defaults are used. Run `rustingstrata calibrate --model ~/models/Qwen4-35B-A3B/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf` once to tune them.
+[11:51:51] note: STRATA_EXPERT_MB=14800 override active (reported free device heap: 17139 MB)
+[11:51:51] expert profile: ~/.cache/rusting_strata/profile-qwen4exp-40x256-912.f32
+[11:51:53] GPU memory: 6709 MB for weights and state (KV 2720 MB for 262144 tokens, prefill 1166 MB), 7422 of 10240 experts on the GPU in 14786 MB
+[11:51:53] settings: ctx 262144, kv q8, chunk 4096 (default), mtp 0 (flag), short 32 (default), threads 20 (default), cache-ram 4096 MB
+[11:51:53] warm-up: 512 tokens in 0.5 s
+[11:51:53] loaded Qwen4-35B-A3B-UD-Q4_K_XL
+[11:51:54] request: POST /v1/chat/completions key=admin model=Qwen4-35B-A3B-UD-Q4_K_XL prompt=39 tok stream=false tools=0
+[11:51:54] sampling: temp=0 top_k=0 top_p=1 min_p=0 presence=0 frequency=0 repeat=1/64 dry=0/1.75/2
+[11:51:55] prefill: 129.7 tok/s, 13 tok
+[11:51:57] decode: 105.9 tok/s, 212 tok
+[11:51:59] decode: 109.9 tok/s, 432 tok
+[11:52:01] decode: 113.4 tok/s, 659 tok
+[11:52:03] decode: 114.9 tok/s, 889 tok
+[11:52:05] decode: 114.4 tok/s, 1118 tok
+[11:52:05] done: key=admin model=Qwen4-35B-A3B-UD-Q4_K_XL prompt=39 tok (0 cached) -> 1200 tok in 10.61 s, decode 113.1 tok/s, prefill 172.9 tok/s, expert hit rate 97.6%, finish=length
+[11:52:05] request: POST /v1/chat/completions key=admin model=Qwen4-35B-A3B-UD-Q4_K_XL prompt=39 tok stream=false tools=0
+[11:52:05] sampling: temp=0 top_k=0 top_p=1 min_p=0 presence=0 frequency=0 repeat=1/64 dry=0/1.75/2
+[11:52:07] decode: 95.3 tok/s, 124 tok
+[11:52:09] decode: 110.9 tok/s, 346 tok
+[11:52:10] done: key=admin model=Qwen4-35B-A3B-UD-Q4_K_XL prompt=39 tok (13 cached) -> 486 tok in 4.44 s, decode 109.4 tok/s, prefill 180.4 tok/s, expert hit rate 98.0%, finish=stop
+[11:52:10] request: POST /v1/chat/completions key=admin model=Qwen4-35B-A3B-UD-Q4_K_XL prompt=52 tok stream=false tools=0
+[11:52:10] sampling: temp=0 top_k=0 top_p=1 min_p=0 presence=0 frequency=0 repeat=1/64 dry=0/1.75/2
+[11:52:11] decode: 89.9 tok/s, 72 tok
+[11:52:13] decode: 113.4 tok/s, 299 tok
+[11:52:15] decode: 112.4 tok/s, 524 tok
+[11:52:17] decode: 113.4 tok/s, 751 tok
+[11:52:19] decode: 111.4 tok/s, 974 tok
+[11:52:21] done: key=admin model=Qwen4-35B-A3B-UD-Q4_K_XL prompt=52 tok (13 cached) -> 1200 tok in 10.61 s, decode 113.1 tok/s, prefill 229.4 tok/s, expert hit rate 98.3%, finish=length
+[11:52:21] stopped
+[11:52:21] expert hit rate 98.0% (19162 misses), cache swaps 3203

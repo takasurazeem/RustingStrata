@@ -1,0 +1,9 @@
+[11:32:36] reading 23573 MB of Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf into the page cache in the background
+[11:32:38] cuda device 0: NVIDIA GeForce RTX 3090, sm_86
+[11:32:38] note: not calibrated on this machine, the defaults are used. Run `rustingstrata calibrate --model ~/models/Qwen4-35B-A3B/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf` once to tune them.
+[11:32:42] expert profile: ~/.cache/rusting_strata/profile-qwen4exp-40x256-912.f32
+[11:32:45] GPU memory: 6709 MB for weights and state (KV 2720 MB for 262144 tokens, prefill 1166 MB), 7788 of 10240 experts on the GPU in 15515 MB
+[11:32:45] settings: ctx 262144, kv q8, chunk 4096 (default), mtp 0 (flag), short 32 (default), threads 20 (default), cache-ram 4096 MB
+pp   4096: prefill 1711.7 (1418.7-2004.7) tok/s | tg 128: decode 100.0 (95.5-104.6) tok/s
+[11:32:53] expert traffic: 637.5 MB/token -> 69.9 GB/s at 104.6 tok/s
+[11:32:53] expert hit rate 98.9% (863 misses), cache swaps 540

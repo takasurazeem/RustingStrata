@@ -1,0 +1,4 @@
+[11:51:08] GPU memory: 7161 MB for weights and state (KV 2720 MB for 262144 tokens, prefill 1166 MB), 7421 of 10496 experts on the GPU in 14797 MB
+[11:51:24] done: key=admin model=Qwen4-35B-A3B-UD-Q4_K_XL prompt=39 tok (0 cached) -> 1200 tok in 8.15 s, decode 147.2 tok/s, prefill 103.4 tok/s, expert hit rate 97.4%, MTP drafts accepted 631/819 (77.0%), finish=length
+[11:51:29] done: key=admin model=Qwen4-35B-A3B-UD-Q4_K_XL prompt=39 tok (13 cached) -> 529 tok in 4.14 s, decode 127.8 tok/s, prefill 146.9 tok/s, expert hit rate 97.9%, MTP drafts accepted 204/293 (69.6%), finish=stop
+[11:51:37] done: key=admin model=Qwen4-35B-A3B-UD-Q4_K_XL prompt=52 tok (13 cached) -> 1200 tok in 8.28 s, decode 144.9 tok/s, prefill 206.4 tok/s, expert hit rate 98.5%, MTP drafts accepted 605/835 (72.5%), finish=length

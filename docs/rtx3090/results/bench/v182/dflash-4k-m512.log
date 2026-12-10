@@ -1,0 +1,12 @@
+[11:35:33] reading 23573 MB of Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf into the page cache in the background
+[11:35:34] reading 411 MB of dflash-Qwen4-35B-A3B-Q8_0.gguf into the page cache in the background
+[11:35:34] note: DFlash draft model given: the target's own MTP head is not used
+[11:35:34] note: loaded standalone DFlash2 draft model (layers=5, block=8, mask=248077, target_layers=[19, 23, 27, 31, 35], heads=16x128, kv=2, ff=6144)
+[11:35:34] cuda device 0: NVIDIA GeForce RTX 3090, sm_86
+[11:35:34] note: not calibrated on this machine, the defaults are used. Run `rustingstrata calibrate --model ~/models/Qwen4-35B-A3B/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf` once to tune them.
+[11:35:34] draft model socket: registered candidate ~/models/Qwen4-35B-A3B/MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf
+[11:35:34] expert profile: ~/.cache/rusting_strata/profile-qwen4exp-40x256-912.f32
+[11:35:36] GPU memory: 8317 MB for weights and state (KV 2720 MB for 262144 tokens, prefill 1358 MB), 7491 of 10240 experts on the GPU in 14924 MB
+[11:35:36] --mtp: capping default 7 to 3 (partially offloaded MoE; pass --mtp 7 to override)
+[11:35:36] settings: ctx 262144, kv q8, chunk 4096 (default), mtp 3 (default), short 32 (default), threads 20 (default), cache-ram 4096 MB
+[11:35:38] error: out of memory: 55 MiB requested with 552 MiB of VRAM free would cut into the 512 MiB --vram-margin
