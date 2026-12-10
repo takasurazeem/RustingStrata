@@ -1,0 +1,92 @@
+[12:29:12] reading 23573 MB of Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf into the page cache in the background
+[12:29:12] calibrate qwen4exp: 3 workloads, 24-sample budget, scoring prefill and decode equally
+[12:29:12]   512pp/128tg/coding
+[12:29:12]   4096pp/128tg/coding
+[12:29:12]   16384pp/128tg/coding
+[12:29:12] knobs: chunk=[256,512,1024,2048,4096]  mtp=[0,1,2,4]  short=[32,513,4097]
+[12:29:12] baseline (current defaults): chunk=4096 mtp=0 short=32
+[12:29:12] baseline (current defaults): chunk=4096 mtp=0 short=32
+[12:29:37] baseline sample rates: prefill 2474 tok/s · decode 113.1 tok/s
+[12:29:37] baseline took 25 s; up to 24 more samples of about that, 10 min, stopping after 30 min (--minutes)
+[12:29:37] cuda device 0: NVIDIA GeForce RTX 3090, sm_86
+[12:29:44] sample 1/24: chunk=512 mtp=0 short=32 on 1 workload(s), score 1.007 · prefill 1109 tok/s · decode 119.9 tok/s (7 s)
+[12:29:50] sample 2/24: chunk=2048 mtp=1 short=32 on 1 workload(s), score 1.146 · prefill 1052 tok/s · decode 163.5 tok/s · draft 93.2% (6 s)
+[12:29:59] sample 3/24: chunk=256 mtp=4 short=513 on 1 workload(s), score 0.461 · prefill 265 tok/s · decode 104.8 tok/s · draft 45.3% (10 s)
+[12:30:08] sample 4/24: chunk=2048 mtp=0 short=513 on 1 workload(s), score 0.503 · prefill 300 tok/s · decode 110.5 tok/s (9 s)
+[12:30:17] sample 5/24: chunk=512 mtp=2 short=4097 on 1 workload(s), score 0.543 · prefill 285 tok/s · decode 135.5 tok/s · draft 69.7% (9 s)
+[12:30:24] sample 6/24: chunk=4096 mtp=4 short=32 on 1 workload(s), score 0.978 · prefill 1201 tok/s · decode 104.3 tok/s · draft 43.8% (7 s)
+[12:30:33] sample 7/24: chunk=256 mtp=0 short=32 on 1 workload(s), score 0.663 · prefill 589 tok/s · decode 97.6 tok/s (9 s)
+[12:30:42] sample 8/24: chunk=1024 mtp=1 short=513 on 1 workload(s), score 0.574 · prefill 286 tok/s · decode 151.1 tok/s · draft 90.2% (9 s)
+[12:31:08] sample 9/24: chunk=2048 mtp=1 short=32 on 3 workload(s), score 1.110 · prefill 2033 tok/s · decode 158.9 tok/s · draft 95.1% (26 s)
+[12:32:07] sample 10/24: chunk=256 mtp=1 short=32 on 3 workload(s), score 0.757 · prefill 896 tok/s · decode 161.6 tok/s · draft 93.4% (59 s)
+[12:32:53] sample 11/24: chunk=512 mtp=1 short=32 on 3 workload(s), score 0.854 · prefill 1142 tok/s · decode 164.8 tok/s · draft 95.2% (46 s)
+[12:33:25] sample 12/24: chunk=1024 mtp=1 short=32 on 3 workload(s), score 1.046 · prefill 1682 tok/s · decode 166.4 tok/s · draft 92.9% (32 s)
+[12:33:56] sample 13/24: chunk=4096 mtp=1 short=32 on 3 workload(s), score 1.057 · prefill 1953 tok/s · decode 163.7 tok/s · draft 93.4% (31 s)
+[12:34:30] sample 14/24: chunk=2048 mtp=0 short=32 on 3 workload(s), score 0.853 · prefill 1793 tok/s · decode 112.5 tok/s (35 s)
+[12:34:56] sample 15/24: chunk=2048 mtp=2 short=32 on 3 workload(s), score 1.152 · prefill 2130 tok/s · decode 164.2 tok/s · draft 75.0% (26 s)
+[12:35:23] sample 16/24: chunk=2048 mtp=4 short=32 on 3 workload(s), score 0.961 · prefill 2158 tok/s · decode 112.8 tok/s · draft 44.7% (27 s)
+[12:35:52] sample 17/24: chunk=2048 mtp=2 short=513 on 3 workload(s), score 0.886 · prefill 1796 tok/s · decode 161.0 tok/s · draft 75.2% (28 s)
+[12:36:48] sample 18/24: chunk=2048 mtp=2 short=4097 on 3 workload(s), score 0.597 · prefill 989 tok/s · decode 157.5 tok/s · draft 76.0% (56 s)
+[12:37:45] sample 19/24: chunk=256 mtp=2 short=32 on 3 workload(s), score 0.788 · prefill 953 tok/s · decode 164.9 tok/s · draft 75.2% (58 s)
+[12:38:26] sample 20/24: chunk=512 mtp=2 short=32 on 3 workload(s), score 0.950 · prefill 1373 tok/s · decode 166.0 tok/s · draft 74.3% (40 s)
+[12:38:56] sample 21/24: chunk=1024 mtp=2 short=32 on 3 workload(s), score 1.056 · prefill 1711 tok/s · decode 165.6 tok/s · draft 73.6% (31 s)
+[12:39:19] sample 22/24: chunk=4096 mtp=2 short=32 on 3 workload(s), score 1.253 · prefill 2577 tok/s · decode 163.9 tok/s · draft 73.4% (22 s)
+[12:39:44] sample 23/24: chunk=4096 mtp=4 short=32 on 3 workload(s), score 1.011 · prefill 2557 tok/s · decode 107.7 tok/s · draft 42.5% (25 s)
+[12:40:17] sample 24/24: chunk=4096 mtp=2 short=513 on 3 workload(s), score 0.855 · prefill 1715 tok/s · decode 161.7 tok/s · draft 76.0% (33 s)
+[12:40:17] chunk=4096 mtp=2 short=32: its decode does not beat fewer drafts, taking chunk=2048 mtp=1 short=32 instead
+[12:40:17] best chunk=2048 mtp=1 short=32: score 1.110 vs baseline (24 samples, budget, 639.8s)
+[12:40:17] threads: measuring 20, 19, 18, 15, 10 with the winner's chunk, mtp and short
+[12:40:45] threads 20: score 1.081
+[12:41:13] threads 19: score 1.056
+[12:41:38] threads 18: score 1.186
+[12:42:03] threads 15: score 1.164
+[12:42:28] threads 10: score 1.190
+[12:42:28] threads: 10 beats all 20 cores by more than 2%, writing it
+[12:42:28] full benchmark report: ~/Developer/qwen4-eval/calib/strata-Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002-calib-report.json
+{
+  "arch": "qwen4exp",
+  "aux": "mtp-Qwen4-35B-A3B-Q8_0.gguf",
+  "best": {
+    "chunk": 2048.0,
+    "mtp": 1.0,
+    "short": 32.0,
+    "threads": 10.0
+  },
+  "bytes": 24719106144,
+  "chunk": 2048,
+  "ctx": 262144,
+  "gpu": "NVIDIA GeForce RTX 3090",
+  "measured": {
+    "decode_tok_s": 155.2,
+    "prefill_tok_s": 1283.8
+  },
+  "mtp": 1,
+  "schema": 2,
+  "search": {
+    "elapsed_ms": 639751,
+    "samples_used": 24,
+    "score": 1.1097,
+    "seed": 1,
+    "stop_reason": "budget"
+  },
+  "short": 32,
+  "threads": 10,
+  "workloads": [
+    {
+      "pp": 512,
+      "task": "coding",
+      "tg": 128
+    },
+    {
+      "pp": 4096,
+      "task": "coding",
+      "tg": 128
+    },
+    {
+      "pp": 16384,
+      "task": "coding",
+      "tg": 128
+    }
+  ]
+}
+written to ~/.cache/rusting_strata/strata-Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.json

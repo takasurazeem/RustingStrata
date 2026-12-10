@@ -1,0 +1,46 @@
+{
+  "arch": "qwen4exp",
+  "aux": "mtp-Qwen4-35B-A3B-Q8_0.gguf",
+  "best": {
+    "chunk": 2048.0,
+    "mtp": 1.0,
+    "short": 32.0,
+    "threads": 10.0
+  },
+  "bytes": 24719106144,
+  "chunk": 2048,
+  "ctx": 262144,
+  "gpu": "NVIDIA GeForce RTX 3090",
+  "measured": {
+    "decode_tok_s": 155.2,
+    "prefill_tok_s": 1283.8
+  },
+  "mtp": 1,
+  "schema": 2,
+  "search": {
+    "elapsed_ms": 639751,
+    "samples_used": 24,
+    "score": 1.1097000000000001,
+    "seed": 1,
+    "stop_reason": "budget"
+  },
+  "short": 32,
+  "threads": 10,
+  "workloads": [
+    {
+      "pp": 512,
+      "task": "coding",
+      "tg": 128
+    },
+    {
+      "pp": 4096,
+      "task": "coding",
+      "tg": 128
+    },
+    {
+      "pp": 16384,
+      "task": "coding",
+      "tg": 128
+    }
+  ]
+}
