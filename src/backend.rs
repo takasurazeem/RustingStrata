@@ -11,6 +11,11 @@ pub const ATT_SPLITS: usize = 32;
 pub const ATT_SPLITS_1: usize = 16;
 /// Positions from which decode attention shares K/V loads across a GQA group (break-even measured near 2K).
 pub const ATT_GQA_MIN: i32 = 2048;
+/// ATT_GQA_MIN, or STRATA_ATT_GQA_MIN when set (a test knob for drivers that get one of the two kernels wrong).
+pub fn att_gqa_min() -> i32 {
+    static M: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+    *M.get_or_init(|| std::env::var("STRATA_ATT_GQA_MIN").ok().and_then(|v| v.parse().ok()).filter(|&v: &i32| v >= 0).unwrap_or(ATT_GQA_MIN))
+}
 const _: () = assert!(ATT_SPLITS <= 256); // attn_merge keeps one weight per split in a 256-thread block
 /// Positions per GEMM tile. Prefill cuts its tile lists at this size.
 pub const GEMM_BM: usize = 128;
@@ -153,10 +158,26 @@ pub trait PrefillRead {
     fn rows(&self) -> anyhow::Result<&[f32]>;
 }
 
+/// Page-locked host memory that every device may copy from and to directly (the prefill hand-off between the parts
+/// of a `--device` split). Freed on drop.
+pub trait SharedHost: Send {
+    fn f32s(&mut self) -> &mut [f32];
+}
+
 pub trait DeviceTimer {
     fn stop(&mut self) -> anyhow::Result<()>;
     fn elapsed(&self) -> anyhow::Result<std::time::Duration>;
 }
+
+static MARGIN_FLOOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether `--vram-margin` is a floor for every allocation (the default), or only the margin the expert slots leave,
+/// as it was before the floor existed. The command line turns it off when the flag is not given, so a run that never
+/// asked for a margin loads the slots and budgets it always did; a margin the user gave is held everywhere.
+pub fn set_margin_floor(on: bool) { MARGIN_FLOOR.store(on, std::sync::atomic::Ordering::Relaxed) }
+
+/// See `set_margin_floor`.
+pub fn margin_floor() -> bool { MARGIN_FLOOR.load(std::sync::atomic::Ordering::Relaxed) }
 
 pub trait Backend: Send {
     /// "cuda", "vulkan" or "hip".
@@ -169,6 +190,10 @@ pub trait Backend: Send {
     }
     /// Zeroed buffer of `bytes` (at least 1).
     fn alloc(&self, bytes: usize) -> anyhow::Result<Buf>;
+    /// Keep `bytes` of this device's VRAM free (`--vram-margin`): an `alloc` of 1 MiB or more that would leave less
+    /// fails as out of memory, so the caller's fallback runs instead of the desktop losing its framebuffer. 0, the
+    /// default, sets no floor. Backends that do not check it ignore it.
+    fn set_vram_margin(&self, _bytes: usize) {}
     /// Zeroed buffer of `bytes` in host RAM the device reads over PCIe (CUDA: mapped pinned memory). Backends
     /// without it fall back to device memory.
     fn alloc_host(&self, bytes: usize) -> anyhow::Result<Buf> { self.alloc(bytes) }
@@ -177,6 +202,9 @@ pub trait Backend: Send {
     fn attn_host(&self, _q: u64, _kc: u64, _vc: u64, _qg: u64, _out: u64, _step: u64, _nh: usize, _nkv: usize, _hd: usize, _scale: f32, _nt: usize) -> anyhow::Result<bool> { Ok(false) }
     fn htod(&self, src: &[u8], dst: &Buf, off: usize) -> anyhow::Result<()>;
     fn dtoh(&self, src: &Buf, off: usize, dst: &mut [u8]) -> anyhow::Result<()>;
+    /// Queue the read of `dst` instead of waiting for it, on the queue `beside` uses when there is one: the caller
+    /// syncs before it reads `dst`. Backends without a second queue copy in place, as `dtoh` does.
+    fn dtoh_async(&self, src: &Buf, off: usize, dst: &mut [u8]) -> anyhow::Result<()> { self.dtoh(src, off, dst) }
     /// Queue a read of immutable prefill activations beside routing, when supported.
     fn begin_prefill_read(&self, _src: &Buf, _offset: usize, _count: usize) -> anyhow::Result<Option<Box<dyn PrefillRead + '_>>> {
         Ok(None)
@@ -200,6 +228,15 @@ pub trait Backend: Send {
     /// Page-lock `data` (host memory that outlives this backend, such as the mapped model file), so `htod` from it
     /// is a DMA without a copy through a staging buffer. False when the backend does not do that.
     fn pin_host(&self, _data: &[u8]) -> anyhow::Result<bool> { Ok(false) }
+    /// The same for pages the host writes into too (a prefill buffer evicted to RAM). False unless the backend can
+    /// register those for writes: `pin_host` may have registered them read-only, and a copy into them would fail.
+    fn pin_host_rw(&self, _data: &[u8]) -> anyhow::Result<bool> { Ok(false) }
+    /// Release what `pin_host` registered over `data`, so the pages are evictable again. Backends that register
+    /// nothing need nothing; a partial overlap with a registration fails silently.
+    fn unpin_host(&self, _data: &[u8]) {}
+    /// Whether `pin_host` should be given only the experts that can stage (layers with experts outside the slots):
+    /// true where registering may copy the pages into RAM (CUDA's fallback for a read-only mapping).
+    fn pin_cold_only(&self) -> bool { false }
     fn side_mark(&self) -> anyhow::Result<usize> { Ok(0) }
     fn main_waits(&self, _side_mark: usize) -> anyhow::Result<()> { Ok(()) }
     fn main_mark(&self) -> anyhow::Result<usize> { Ok(0) }
@@ -215,6 +252,9 @@ pub trait Backend: Send {
     /// Queue the ops of `f`, none of which reads what another writes, with no ordering among them (Vulkan: no
     /// barriers between them); ops after the batch see all their results.
     fn batch(&self, f: &mut dyn FnMut() -> anyhow::Result<()>) -> anyhow::Result<()> { f() }
+    /// Whether the ops of a `batch` run beside each other (CUDA: two streams, Vulkan: no barriers). Where they do not,
+    /// the forward may merge a batched GEMV into an earlier launch instead.
+    fn batch_overlaps(&self) -> bool { false }
     /// Queue the ops of `f` in order, its host copies beside its other ops (CUDA: on a side stream), so none of
     /// those ops may read what a copy writes. The copies see the ops before `f`. Ops after `f` see the copies of the
     /// `beside` before this one, not yet these: they run on beside the next `beside` too (`beside_join` waits).
@@ -224,6 +264,8 @@ pub trait Backend: Send {
     /// The host copies of `f` on a stream of their own (CUDA), after the ops queued before and beside every op queued
     /// after, until `copy_join`. Unlike `beside`, the kernels `batch` puts on its second stream do not wait for them.
     fn copy_beside(&self, f: &mut dyn FnMut() -> anyhow::Result<()>) -> anyhow::Result<()> { f() }
+    /// Whether `copy_beside` puts its copies on a queue of their own, beside the ops queued after them.
+    fn copy_beside_overlaps(&self) -> bool { false }
     /// Like `copy_beside`, for transfers whose buffers are already safe to write beside outstanding work.
     fn copy_independent(&self, f: &mut dyn FnMut() -> anyhow::Result<()>) -> anyhow::Result<()> { f() }
     /// Ops after this see the copies of the last `copy_beside` or `copy_independent`.
@@ -233,6 +275,9 @@ pub trait Backend: Send {
     fn kick(&self) -> anyhow::Result<()> { Ok(()) }
     /// Whether `beside` really overlaps its copies with its other ops (else it queues them in order).
     fn beside_overlaps(&self) -> bool { false }
+    /// Whether a block that splits the queues is running (`beside`, `batch`, a backend's own copy block): work outside
+    /// it does not order against its copies, so a caller that needs every queue to meet must not run inside one.
+    fn beside_active(&self) -> bool { false }
     /// Whether a MoE combine gave up waiting for the CPU worker since the last call (checked after a wait). Its layer
     /// added nothing and the rest of that submission was skipped: the caller waits for the worker and runs the
     /// forward again from that combine. Clears the flag. Backends whose combines never give up return false.
@@ -282,11 +327,11 @@ pub trait Backend: Send {
         Ok(GpuTensor::new(t.ty, t.rows, t.cols, b).with_scale(t.scale))
     }
 
-    /// u16 words of a KV cache row for `n` values in the K format (and, separately, the V format).
-    /// `kv_row_words` is the size of one K row plus one V row.
-    fn kv_words(&self, n: usize) -> usize;
-    fn kv_words_v(&self, n: usize) -> usize { self.kv_words(n) }
-    fn kv_row_words(&self, n: usize) -> usize { self.kv_words(n) + self.kv_words_v(n) }
+    /// u16 words of a KV cache buffer for `n` values at head width `hd` in the K format (and, separately, the V
+    /// format). `kv_row_words` is the size of one K buffer plus one V buffer.
+    fn kv_words(&self, n: usize, hd: usize) -> usize;
+    fn kv_words_v(&self, n: usize, hd: usize) -> usize { self.kv_words(n, hd) }
+    fn kv_row_words(&self, n: usize, hd: usize) -> usize { self.kv_words(n, hd) + self.kv_words_v(n, hd) }
     /// GEMM over a tile list: for each tile, positions m0 .. m0 + cnt get y[m, 0..rows] = W_tile x[xrow[m]] (x row m
     /// when `xrow` is 0). `tiles` is a device array of [w, m0 | cnt << 32]. `act`: 0 stores, 1 computes
     /// y = silu(y) * result (SwiGLU with the gate already in y), 2 adds to y; `| SAME_X` as below. `n_x`: rows of x
@@ -356,6 +401,11 @@ pub trait Backend: Send {
     }
     /// out[r] = argmax of row r of x (`rows` rows of n floats), first index on ties.
     fn argmax_rows(&self, x: u64, n: usize, rows: usize, out: u64) -> anyhow::Result<()>;
+    /// Top-`k` `(index, value)` pairs per row (descending; first index on ties) from `rows` contiguous rows of `n`
+    /// f32s at `x`. Returns `Ok(None)` when unsupported or outside device kernel bounds so callers fall back to CPU.
+    fn topk_rows(&self, _x: u64, _n: usize, _rows: usize, _k: usize) -> anyhow::Result<Option<Vec<(u32, f32)>>> {
+        Ok(None)
+    }
     /// Row r: vector r % per (n floats) of token r / per, tokens `stride` floats apart.
     fn l2_norm(&self, x: u64, n: usize, per: usize, stride: usize, rows: usize, eps: f32) -> anyhow::Result<()>;
     /// `heads` rows of `stride` floats, `per` per token; token t is at position step[0] + t.
@@ -558,6 +608,9 @@ pub trait Backend: Send {
         self.swiglu(g, u, rows * n)?;
         Ok(0)
     }
+    /// `swiglu_q` of two (g, u, n, rows, xq) sets into their xq in one launch where the backend can (true); false:
+    /// nothing ran. Only for a backend whose `swiglu_q` quantizes (returns its xq).
+    fn swiglu_q2(&self, _a: (u64, u64, usize, usize, u64), _b: (u64, u64, usize, usize, u64)) -> anyhow::Result<bool> { Ok(false) }
     fn ssm_gates(&self, beta: u64, g: u64, dt_bias: u64, a: u64, n: usize, nv: usize) -> anyhow::Result<()>;
     /// One token's causal conv and SiLU; then the first `nn` groups of 128 channels are l2-normalized as `l2_norm` does.
     fn conv_silu(&self, qkv: u64, state: u64, w: u64, y: u64, ch: usize, kw: usize, nn: usize, eps: f32) -> anyhow::Result<()>;
@@ -603,16 +656,39 @@ pub trait Backend: Send {
     /// words a row, rows up to `t` rounded up to 64; see `qsa_select`). `qm` 0: no mask. `sink` (0 = none): per-head
     /// attention-sink logits. `win` (0 = none): sliding-window width.
     fn attn_prefill_m(&self, q: u64, kc: u64, vc: u64, qg: u64, out: u64, step: u64, t: usize, nh: usize, nkv: usize, hd: usize, scale: f32, qm: u64, mw: usize, sink: u64, win: usize) -> anyhow::Result<()>;
+    fn gemm_grouped(&self, ty: GgmlType, rows: usize, cols: usize, tiles_dev: u64, tiles_host: &[u64],
+                    x: u64, x_stride: usize, n_x: usize, xrow: u64, y: u64, y_stride: usize, act: i32) -> anyhow::Result<()> {
+        self.gemm(ty, rows, cols, tiles_dev, tiles_host.len() / 2, x, x_stride, n_x, xrow, y, y_stride, act)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn attn_prefill_m_at(&self, q: u64, kc: u64, vc: u64, qg: u64, out: u64, step: u64, t: usize, nh: usize, nkv: usize, hd: usize,
+                         scale: f32, qm: u64, mw: usize, sink: u64, win: usize, _pos: usize) -> anyhow::Result<()> {
+        self.attn_prefill_m(q, kc, vc, qg, out, step, t, nh, nkv, hd, scale, qm, mw, sink, win)
+    }
+    /// QSA gather prefill (head_dim 256): query row i attends only its `sel` row — the cell lists of `qsa_select`'s
+    /// `mw` 0 mode, rows of `sst` ints (`[count, cells...]`; count -1: dense, keys 0 ..= step[0] + i). Same `q`, `qg`,
+    /// `out` and scale as `attn_prefill_m`; no sink and no window. fp32 dots in the cell order (the tile path rounds
+    /// q and the softmax weights to f16, so the two agree only to that rounding).
+    fn attn_prefill_gather(&self, _q: u64, _kc: u64, _vc: u64, _qg: u64, _out: u64, _step: u64, _t: usize, _nh: usize, _nkv: usize,
+                           _hd: usize, _scale: f32, _sel: u64, _sst: usize) -> anyhow::Result<()> {
+        anyhow::bail!("{}: QSA gather prefill not implemented", self.name())
+    }
+    /// `attn_prefill_gather` is available: prefill may hand the QSA rows to it at depth. False keeps the tile sweep at
+    /// every depth: Vulkan has no gather kernel, and CUDA compiles it (`KERNELS`) but has no launch for it yet.
+    fn has_qsa_gather(&self) -> bool { false }
     /// QSA indexer keys (see `Model::qsa`): pool the blocks of 4 positions that the `t` raw keys (rows of 128) at
     /// positions step[0] .. complete into `pool` (rows of 128 per block: mean, rms norm with `w`, NEOX rope at the
     /// block's first position). `ring`: 4 rows of 128, the raw keys of the incomplete block (row = position % 4).
-    fn qsa_pool(&self, _ik: u64, _ring: u64, _pool: u64, _w: u64, _step: u64, _t: usize, _n_rot: usize, _base: f32, _eps: f32) -> anyhow::Result<()> {
+    /// `off`: positions a sliding K/V window dropped (step[0] is then a cache row, RoPE turns by row + off).
+    fn qsa_pool(&self, _ik: u64, _ring: u64, _pool: u64, _w: u64, _step: u64, _t: usize, _n_rot: usize, _base: f32, _eps: f32, _off: usize) -> anyhow::Result<()> {
         anyhow::bail!("{}: QSA sparse attention not implemented", self.name())
     }
     /// QSA block selection for `rows` query rows at positions step[0] + r0 + i (rows of 4 normed, roped heads of 128 in
     /// `q`): scores into `score` (rows of `nbs`), then either cell lists into `sel` (rows of `sst` ints, `mw` 0) for
     /// `attn_decode_q`, or block masks into `mask` (rows of `mw` words) for `attn_prefill_m`. `top`: blocks kept.
-    fn qsa_select(&self, _q: u64, _pool: u64, _score: u64, _sel: u64, _mask: u64, _step: u64, _r0: usize, _rows: usize, _nbs: usize, _top: usize, _sst: usize, _mw: usize) -> anyhow::Result<()> {
+    /// `win` > 0: a sliding K/V window (`kv_reserve`); only the blocks inside a row's last `win` positions compete. An SWA
+    /// layer's window is not passed: selection ignores it, as before the K/V window existed.
+    fn qsa_select(&self, _q: u64, _pool: u64, _score: u64, _sel: u64, _mask: u64, _step: u64, _r0: usize, _rows: usize, _nbs: usize, _top: usize, _sst: usize, _mw: usize, _win: usize) -> anyhow::Result<()> {
         anyhow::bail!("{}: QSA sparse attention not implemented", self.name())
     }
     fn moe_combine_seq(&self, x: u64, ye: u64, wts: u64, inv: u64, k: usize, sh: u64, sg: u64, n: usize, t: usize) -> anyhow::Result<()>;
@@ -656,7 +732,7 @@ pub trait Backend: Send {
     /// Decode attention for `nt` query tokens, token t over positions 0 ..= step[2 t] (rows of q, qg, out and step per
     /// token, `part` holds `nh * ATT_SPLITS * (hd + 2)` floats per token). `qg` 0: no output gate.
     fn attn_decode(&self, q: u64, kc: u64, vc: u64, qg: u64, out: u64, part: u64, step: u64, nh: usize, nkv: usize, hd: usize, scale: f32, nt: usize) -> anyhow::Result<()> {
-        self.attn_decode_gq(q, kc, vc, qg, out, part, step, nh, nkv, hd, scale, ATT_GQA_MIN, nt, 0, 0)
+        self.attn_decode_gq(q, kc, vc, qg, out, part, step, nh, nkv, hd, scale, att_gqa_min(), nt, 0, 0)
     }
     /// `attn_decode_gq`, also writing `out` quantized for `gemvq` into `xq` where supported; returns the xq to use (0: none).
     /// `sel` not 0: QSA cell lists from `qsa_select` (rows of `sst` ints per token). `sink` (0 = none): per-head
@@ -704,11 +780,29 @@ pub trait Backend: Send {
     /// Whether this range is already registered for direct host-to-device DMA.
     fn host_is_pinned(&self, _data: &[u8]) -> bool { false }
 
-    /// Pins `len` bytes at host address `p` and maps them for kernels at the same address (UVA).
+    /// Pins `len` bytes at host address `p` and maps them for kernels; returns the device address of `p` (on Windows it
+    /// can differ from `p`), or None when either step fails.
     /// The backend releases the registration on drop.
-    fn host_register(&self, _p: usize, _len: usize) -> anyhow::Result<bool> { Ok(false) }
+    fn host_register(&self, _p: usize, _len: usize) -> anyhow::Result<Option<u64>> { Ok(None) }
+    /// The device address at which kernels read `data` in place over the bus, when `pin_host` registered the pages
+    /// under it; None otherwise (CUDA, Vulkan, or bytes outside every registered range).
+    fn host_ptr(&self, _data: &[u8]) -> Option<u64> { None }
+
+    /// `n` f32 of `SharedHost` memory, or None where the backend has none (the hand-off then copies through `Vec`s).
+    fn alloc_shared_host(&self, _n: usize) -> anyhow::Result<Option<Box<dyn SharedHost>>> { Ok(None) }
 
     fn moe_mailbox_optional(&self) -> bool { false }
+
+    /// Whether `lora_rows` runs here (CUDA); elsewhere the model adds the expert LoRA deltas on the host.
+    fn has_lora_rows(&self) -> bool { false }
+    /// LoRA delta of `rows` expert rows: y[d] += mult * sum over rows r of group d (r = d * group ..) of wts[r] *
+    /// B_e (A_e x[r]), where e = ids[r] (0 when `nexp` is 1) and rows with gate[r] < 0 are skipped (wts 0: weight 1).
+    /// A is nexp x rank x n, B nexp x ne x rank (f32). x rows of n floats, or with xq != 0 the `quant_xq` int8 rows of
+    /// all `rows`. tmp: rows * rank floats. y rows are ne apart.
+    fn lora_rows(&self, _a: u64, _b: u64, _rank: usize, _n: usize, _ne: usize, _nexp: usize, _x: u64, _xq: u64, _rows: usize,
+                 _ids: u64, _gate: u64, _wts: u64, _mult: f32, _tmp: u64, _group: usize, _y: u64) -> anyhow::Result<()> {
+        anyhow::bail!("{}: lora_rows not implemented", self.name())
+    }
 
     /// Whether `moe_prefetch` does anything here (CUDA: yes; Vulkan: no kernel, the knob is ignored).
     fn moe_prefetch_supported(&self) -> bool { false }

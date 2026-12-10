@@ -12,6 +12,8 @@ pub struct Request {
     pub host: String,
     pub auth: String,
     pub json: bool,
+    /// `application/x-www-form-urlencoded`.
+    pub form: bool,
     /// A reverse proxy's header is present (`Forwarded`, `X-Forwarded-*`, `X-Real-IP`): the peer address is the
     /// proxy's, not the client's.
     pub proxied: bool,
@@ -23,15 +25,56 @@ pub struct Request {
     pub queued: Option<std::sync::Arc<Queued>>,
 }
 
+/// Default limit on an HTTP request body (8 MiB); raised with `serve --max-body`.
+pub const MAX_BODY: usize = 8 << 20;
+
+/// How long and how much unread request data [`drain_before_close`] discards after writing an early error response.
+pub const DRAIN_TIME: std::time::Duration = std::time::Duration::from_secs(3);
+pub const DRAIN_IDLE: std::time::Duration = std::time::Duration::from_millis(500);
+pub const DRAIN_BYTES: usize = 64 << 20;
+
+/// A request body exceeded its route's limit.
+#[derive(Debug)]
+pub struct BodyTooLarge {
+    /// Claimed `Content-Length`, or the cumulative chunk bytes seen so far (`None` if adding a chunk overflowed).
+    pub size: Option<usize>,
+    pub limit: usize,
+    pub chunked: bool,
+    /// Request `Origin` header, so the error response still carries CORS lines when `--cors-origin` is set.
+    pub origin: String,
+}
+
+impl std::fmt::Display for BodyTooLarge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match (self.chunked, self.size) {
+            (false, Some(n)) => write!(f, "body too large: {n} bytes, limit {}", self.limit),
+            (true, Some(n)) => write!(f, "body too large: at least {n} bytes, limit {}", self.limit),
+            (_, None) => write!(f, "body too large: over limit {} bytes", self.limit),
+        }
+    }
+}
+
+impl std::error::Error for BodyTooLarge {}
+
 /// Reads one request, with a `Content-Length` or a chunked body (`Transfer-Encoding: chunked`, which wins when both
-/// are present). Headers are capped at 64 KiB and the body at 8 MiB.
-pub fn read_request(r: &mut impl BufRead) -> anyhow::Result<Request> {
+/// are present). Headers are capped at 64 KiB and the body at [`MAX_BODY`] (8 MiB).
+pub fn read_request(r: &mut impl BufRead) -> anyhow::Result<Request> { read_request_with(r, &|_| false) }
+
+/// [`read_request`], but a saved chat may be 256 MiB and a sandbox file 48 MiB when `big` passes the request's head
+/// (its body still empty): the caller's guard, so a stranger cannot make the server hold that much.
+pub fn read_request_with(r: &mut impl BufRead, big: &dyn Fn(&Request) -> bool) -> anyhow::Result<Request> {
+    read_request_limited(r, MAX_BODY, big)
+}
+
+/// [`read_request_with`] with a caller-supplied default body cap (`max_body`, from `--max-body`). Saved chats and
+/// sandbox files keep at least 256 MiB and 48 MiB when `big` passes.
+pub fn read_request_limited(r: &mut impl BufRead, max_body: usize, big: &dyn Fn(&Request) -> bool) -> anyhow::Result<Request> {
     let mut h = r.take(64 << 10);
     let mut line = String::new();
     h.read_line(&mut line)?;
     let mut it = line.split_whitespace();
     let (method, path) = (it.next().context("empty request")?.to_string(), it.next().context("no path")?.to_string());
-    let (mut len, mut host, mut auth, mut json, mut proxied, mut chunked) = (0, String::new(), String::new(), false, false, false);
+    let (mut len, mut host, mut auth, mut json, mut form, mut proxied, mut chunked) = (0, String::new(), String::new(), false, false, false, false);
     let (mut origin, mut cors_headers) = (String::new(), String::new());
     loop {
         line.clear();
@@ -47,7 +90,11 @@ pub fn read_request(r: &mut impl BufRead) -> anyhow::Result<Request> {
             "authorization" => auth = v.to_string(),
             // The Anthropic API's key header (Claude Code with ANTHROPIC_API_KEY).
             "x-api-key" if auth.is_empty() => auth = format!("Bearer {v}"),
-            "content-type" => json = v.starts_with("application/json"),
+            "content-type" => {
+                let ty = v.split(';').next().unwrap_or_default().trim();
+                json = v.starts_with("application/json");
+                form = ty.eq_ignore_ascii_case("application/x-www-form-urlencoded");
+            }
             "forwarded" | "x-real-ip" => proxied = true,
             "origin" => origin = v.to_string(),
             "access-control-request-headers" => cors_headers = v.to_string(),
@@ -55,7 +102,14 @@ pub fn read_request(r: &mut impl BufRead) -> anyhow::Result<Request> {
             _ => {}
         }
     }
-    const MAX: usize = 8 << 20;
+    // A saved chat holds its images, and a file for the sandbox may be 32 MB as base64: those two routes take more,
+    // but only from someone the guard lets in.
+    let mut q = Request { method, path, host, auth, json, form, proxied, origin, cors_headers, body: Vec::new(), queued: None };
+    let max: usize = match q.path.split('?').next().unwrap_or_default() {
+        "/api/chat" if q.method == "POST" && big(&q) => max_body.max(256 << 20),
+        "/api/sandbox/file" if q.method == "POST" && big(&q) => max_body.max(48 << 20),
+        _ => max_body,
+    };
     // Never sized up front: memory follows the bytes that arrive, not the size the client claims. A short body is
     // still io's UnexpectedEof, the error `read_exact` gave.
     let mut body = Vec::new();
@@ -67,7 +121,9 @@ pub fn read_request(r: &mut impl BufRead) -> anyhow::Result<Request> {
             if r.by_ref().take(1 << 10).read_line(&mut line)? == 0 { bail!("chunked body cut off"); }
             let n = usize::from_str_radix(line.split(';').next().unwrap_or_default().trim(), 16).context("bad chunk size")?;
             if n == 0 { break; }
-            if n > MAX - body.len() { bail!("body too large"); }
+            if n > max - body.len() {
+                return Err(BodyTooLarge { size: body.len().checked_add(n), limit: max, chunked: true, origin: q.origin }.into());
+            }
             let at = body.len();
             r.by_ref().take(n as u64).read_to_end(&mut body)?;
             if body.len() != at + n { return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "chunked body cut off").into()); }
@@ -81,11 +137,42 @@ pub fn read_request(r: &mut impl BufRead) -> anyhow::Result<Request> {
             if t.read_line(&mut line)? == 0 || line.trim_end().is_empty() { break; }
         }
     } else {
-        if len > MAX { bail!("body too large"); }
+        if len > max {
+            return Err(BodyTooLarge { size: Some(len), limit: max, chunked: false, origin: q.origin }.into());
+        }
         r.by_ref().take(len as u64).read_to_end(&mut body)?;
         if body.len() != len { return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "body cut off").into()); }
     }
-    Ok(Request { method, path, host, auth, json, proxied, origin, cors_headers, body, queued: None })
+    q.body = body;
+    Ok(q)
+}
+
+/// Finishes an early error response without triggering TCP RST (RFC 9112 §9.6): shuts down the write half so the
+/// client receives the response and FIN, then reads and discards in-flight request bytes until the peer closes, goes
+/// quiet for `idle`, or reaches `max_bytes` or `max_time`.
+pub fn drain_before_close(
+    c: &std::net::TcpStream,
+    max_bytes: usize,
+    max_time: std::time::Duration,
+    idle: std::time::Duration,
+) {
+    let _ = c.shutdown(std::net::Shutdown::Write);
+    if max_bytes == 0 || max_time.is_zero() || idle.is_zero() { return; }
+    let end = std::time::Instant::now() + max_time;
+    let mut buf = [0u8; 16 << 10];
+    let mut drained = 0usize;
+    while drained < max_bytes {
+        let left = end.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() { break; }
+        if c.set_read_timeout(Some(left.min(idle).max(std::time::Duration::from_millis(1)))).is_err() { break; }
+        let want = buf.len().min(max_bytes - drained);
+        match (&*c).read(&mut buf[..want]) {
+            Ok(0) => break,
+            Ok(n) => drained += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
 }
 
 /// How long a whole request (headers and body) may take to arrive: an 8 MiB body still gets through at about 70 KB/s.
@@ -496,9 +583,18 @@ pub fn list_models(dir: &Path) -> Vec<(String, PathBuf, u64)> {
             files.push((id, std::fs::metadata(&p).map_or(0, |m| m.len())));
         }
     }
-    let mut out: Vec<_> = models(&files).into_iter().map(|(id, n)| (id.clone(), dir.join(id), n)).collect();
+    let mut out: Vec<_> = models(&files).into_iter().map(|(id, n)| (id.clone(), dir.join(id), n)).filter(|m| loads(&m.1)).collect();
     out.sort();
     out
+}
+
+/// Whether the GGUF at `p` is a model to load, not a file that only `--lora` (`general.type` "adapter") or
+/// `--draft-model` (a DFlash drafter) or `--mtp-model` (an MTP head) takes: the list leaves those out (issue #211).
+/// A file whose header does not read stays listed, so loading it says why.
+fn loads(p: &Path) -> bool {
+    let Ok(g) = crate::gguf::Gguf::head(p) else { return true };
+    let s = |k| g.meta.get(k).and_then(|v| v.as_str());
+    s("general.type") != Some("adapter") && s("general.architecture") != Some("dflash") && !g.is_mtp_head()
 }
 
 /// GGUF models that the Hugging Face hub cache (`hf download`, `huggingface_hub`, llama.cpp `-hf`) and llama.cpp's
@@ -702,8 +798,8 @@ pub fn chat_request(body: &[u8]) -> anyhow::Result<ChatRequest> {
     };
     let reasoning_effort = match raw_effort {
         Value::Null => None,
-        // "off" is Qwen4's name for "none"; the other families know only "none".
-        Value::String(s) => Some(match s.trim() { "off" => "none", t => t }.to_string()),
+        // "off" is Qwen4's name for "none" (some agents send "false" or "disabled"); the other families know only "none".
+        Value::String(s) => Some(match s.trim() { "off" | "false" | "disabled" => "none", t => t }.to_string()),
         Value::Number(n) => {
             let f = n.as_f64().context("reasoning_effort must be a finite number")?;
             Some(if f == 0.0 { "0".into() } else { format!("{f}") })
@@ -738,14 +834,17 @@ pub fn chat_request(body: &[u8]) -> anyhow::Result<ChatRequest> {
 }
 
 impl ChatRequest {
-    /// `serve --reasoning-effort`: the effort of a request that names none; "none" turns its thinking off, as it does
-    /// in a request.
+    /// `serve --reasoning-effort`: the effort of a request that names none; skipped when the request turned thinking
+    /// off (`enable_thinking: false`, Anthropic `thinking.type: "disabled"`, or a grammar), and a default of "none",
+    /// "off", or 0 does not turn off a request that explicitly asked for thinking.
     pub fn default_effort(&mut self, effort: Option<&str>) {
-        if self.reasoning_effort.is_some() { return; }
+        if self.reasoning_effort.is_some() || self.think == Some(false) { return; }
         let Some(e) = effort else { return };
         let e = if e == "off" { "none" } else { e };
+        let off = e == "none" || e.parse::<f32>().is_ok_and(|n| n == 0.0);
+        if off && self.think == Some(true) { return; }
         self.reasoning_effort = Some(e.to_string());
-        if e == "none" { self.think = self.think.or(Some(false)); }
+        if e == "none" { self.think = Some(false); }
     }
 
     /// `serve --force-sampling`: forget the request's sampling fields, so the server's flags hold for clients (many
@@ -1114,7 +1213,7 @@ pub fn detokenize(tok: &crate::tokenizer::Tokenizer, body: &[u8]) -> anyhow::Res
 /// An Anthropic Messages API request (`POST /v1/messages`, what Claude Code sends) as the OpenAI chat request
 /// `chat_request` reads: the system blocks become a system message, `tool_use` blocks tool calls, `tool_result`
 /// blocks tool messages, and `thinking: {"type": "enabled"}` / `{"type": "disabled"}` turns thinking on / off.
-/// Images and server tools are dropped.
+/// User and `tool_result` image blocks keep their position alongside text; server tools are dropped.
 pub fn messages_body(body: &[u8]) -> anyhow::Result<Vec<u8>> {
     let j: Json = serde_json::from_slice(body)?;
     let s = |x: &str| Json::Str(x.into());
@@ -1125,6 +1224,17 @@ pub fn messages_body(body: &[u8]) -> anyhow::Result<Vec<u8>> {
         Json::Arr(a) => a.iter().filter(|b| b.get("type").as_str() == Some("text")).filter_map(|b| b.get("text").as_str()).collect::<Vec<_>>().join("\n"),
         _ => String::new(),
     };
+    let image_part = |b: &Json| {
+        let src = b.get("source");
+        let url = src.get("url").as_str().map(str::to_owned).or_else(|| {
+            (src.get("type").as_str() == Some("base64")).then(|| {
+                format!("data:{};base64,{}", src.get("media_type").as_str().unwrap_or("image/png"), src.get("data").as_str().unwrap_or(""))
+            })
+        });
+        url.filter(|u| !u.is_empty() && !u.ends_with(";base64,")).map(|url| {
+            obj(vec![("type", s("image_url")), ("image_url", obj(vec![("url", Json::Str(url))]))])
+        })
+    };
     let mut msgs = vec![];
     let sys = text(j.get("system"));
     if !sys.is_empty() { msgs.push(obj(vec![("role", s("system")), ("content", Json::Str(sys))])); }
@@ -1132,28 +1242,49 @@ pub fn messages_body(body: &[u8]) -> anyhow::Result<Vec<u8>> {
     for m in ms {
         let role = m.get("role").as_str().context("message without role")?;
         let blocks = match m.get("content") { Json::Str(t) => vec![obj(vec![("type", s("text")), ("text", s(t))])], Json::Arr(a) => a.clone(), _ => bail!("bad content") };
-        let (mut texts, mut calls, mut reasoning, mut images) = (vec![], vec![], String::new(), vec![]);
+        let (mut texts, mut parts, mut calls, mut reasoning) = (vec![], vec![], vec![], String::new());
         for b in &blocks {
             match (role, b.get("type").as_str().unwrap_or("")) {
-                (_, "text") => texts.push(b.get("text").as_str().unwrap_or("").to_string()),
-                (_, "image") => {
-                    let src = b.get("source");
-                    let url = src.get("url").as_str().map(str::to_owned).or_else(|| {
-                        (src.get("type").as_str() == Some("base64")).then(|| {
-                            format!("data:{};base64,{}", src.get("media_type").as_str().unwrap_or("image/png"), src.get("data").as_str().unwrap_or(""))
-                        })
-                    });
-                    if let Some(url) = url.filter(|u| !u.is_empty() && !u.ends_with(";base64,")) {
-                        images.push(obj(vec![("type", s("image_url")), ("image_url", obj(vec![("url", Json::Str(url))]))]));
-                    }
-                }
+                ("assistant", "text") => texts.push(b.get("text").as_str().unwrap_or("").to_string()),
+                (_, "text") => parts.push(obj(vec![("type", s("text")), ("text", s(b.get("text").as_str().unwrap_or("")))])),
+                ("assistant", "image") => {}
+                (_, "image") => if let Some(img) = image_part(b) { parts.push(img); }
                 ("assistant", "thinking") => reasoning += b.get("thinking").as_str().unwrap_or(""),
                 ("assistant", "tool_use") => calls.push(obj(vec![("id", b.get("id").clone()), ("type", s("function")),
                     ("function", obj(vec![("name", b.get("name").clone()), ("arguments", b.get("input").clone())]))])),
                 ("user", "tool_result") => {
-                    let mut c = text(b.get("content"));
-                    if matches!(b.get("is_error"), Json::Bool(true)) { c = format!("Error: {c}"); }
-                    msgs.push(obj(vec![("role", s("tool")), ("tool_call_id", b.get("tool_use_id").clone()), ("content", Json::Str(c))]));
+                    if !parts.is_empty() {
+                        msgs.push(obj(vec![("role", s(role)), ("content", Json::Arr(std::mem::take(&mut parts)))]));
+                    }
+                    let is_error = matches!(b.get("is_error"), Json::Bool(true));
+                    let mut res_parts = vec![];
+                    let mut has_image = false;
+                    if let Json::Arr(a) = b.get("content") {
+                        for p in a {
+                            match p.get("type").as_str().unwrap_or("") {
+                                "text" => if let Some(t) = p.get("text").as_str() { res_parts.push(Ok(t.to_string())); }
+                                "image" => if let Some(img) = image_part(p) { has_image = true; res_parts.push(Err(img)); }
+                                _ => {}
+                            }
+                        }
+                    }
+                    let content = if has_image {
+                        if is_error {
+                            match res_parts.first_mut() {
+                                Some(Ok(t)) => *t = format!("Error: {t}"),
+                                _ => res_parts.insert(0, Ok("Error:".into())),
+                            }
+                        }
+                        Json::Arr(res_parts.into_iter().map(|p| match p {
+                            Ok(t) => obj(vec![("type", s("text")), ("text", Json::Str(t))]),
+                            Err(img) => img,
+                        }).collect())
+                    } else {
+                        let mut c = text(b.get("content"));
+                        if is_error { c = format!("Error: {c}"); }
+                        Json::Str(c)
+                    };
+                    msgs.push(obj(vec![("role", s("tool")), ("tool_call_id", b.get("tool_use_id").clone()), ("content", content)]));
                 }
                 _ => {}
             }
@@ -1163,10 +1294,8 @@ pub fn messages_body(body: &[u8]) -> anyhow::Result<Vec<u8>> {
             if !reasoning.is_empty() { a.push(("reasoning_content", Json::Str(reasoning))); }
             if !calls.is_empty() { a.push(("tool_calls", Json::Arr(calls))); }
             msgs.push(obj(a));
-        } else if !texts.is_empty() || !images.is_empty() {
-            let mut content: Vec<Json> = texts.into_iter().map(|t| obj(vec![("type", s("text")), ("text", Json::Str(t))])).collect();
-            content.extend(images);
-            msgs.push(obj(vec![("role", s(role)), ("content", Json::Arr(content))]));
+        } else if !parts.is_empty() {
+            msgs.push(obj(vec![("role", s(role)), ("content", Json::Arr(parts))]));
         }
     }
     let mut out = vec![("messages", Json::Arr(msgs))];
@@ -1227,6 +1356,47 @@ mod messages_tests {
         assert_eq!((q.reasoning_effort, q.think), (None, None));
     }
 
+    /// `--reasoning-effort` must not re-enable thinking on requests that disabled it (`enable_thinking: false`,
+    /// Anthropic `thinking.type: "disabled"`, or `response_format`/`grammar`), and `--reasoning-effort none|off|0`
+    /// must not override an explicit `enable_thinking: true` or Anthropic `thinking.type: "enabled"`.
+    #[test]
+    fn server_default_effort_respects_request_thinking_switch() {
+        let req = |b: &str| super::chat_request(b.as_bytes()).unwrap();
+        let anth = |b: &str| super::chat_request(&messages_body(b.as_bytes()).unwrap()).unwrap();
+
+        // Request explicitly turns thinking off (or uses response_format without enable_thinking: true).
+        for mut q in [
+            req(r#"{"messages":[{"role":"user","content":"hi"}],"chat_template_kwargs":{"enable_thinking":false}}"#),
+            req(r#"{"messages":[{"role":"user","content":"hi"}],"response_format":{"type":"json_object"}}"#),
+            anth(r#"{"model":"m","max_tokens":8,"messages":[{"role":"user","content":"hi"}],"thinking":{"type":"disabled"}}"#),
+        ] {
+            q.default_effort(Some("high"));
+            assert_eq!((q.reasoning_effort.as_deref(), q.think), (None, Some(false)));
+            assert_eq!(crate::inkling2::chat::parse_effort(q.reasoning_effort.as_deref(), q.think, true).unwrap(), "0");
+            assert_eq!(crate::kolibri::chat::effort(q.think, q.reasoning_effort.as_deref()), "none");
+        }
+
+        // Request explicitly turns thinking on: server default none/off/0 must not force thinking back off.
+        for srv in ["none", "off", "0", "0.0"] {
+            for mut q in [
+                req(r#"{"messages":[{"role":"user","content":"hi"}],"chat_template_kwargs":{"enable_thinking":true}}"#),
+                anth(r#"{"model":"m","max_tokens":8,"messages":[{"role":"user","content":"hi"}],"thinking":{"type":"enabled","budget_tokens":256}}"#),
+            ] {
+                q.default_effort(Some(srv));
+                assert_eq!((q.reasoning_effort.as_deref(), q.think), (None, Some(true)), "server default {srv}");
+                let (_, q4_think) = crate::chat::Template::Qwen4 { effort: None }.with_effort(q.reasoning_effort.as_deref(), q.think);
+                assert_eq!(q4_think, Some(true), "Qwen4 with server default {srv}");
+                assert_eq!(crate::inkling2::chat::parse_effort(q.reasoning_effort.as_deref(), q.think, false).unwrap(), "0.9", "Inkling 2 with server default {srv}");
+                assert_eq!(crate::kolibri::chat::effort(q.think, q.reasoning_effort.as_deref()), "high", "Kolibri with server default {srv}");
+            }
+        }
+
+        // A non-zero server default still supplies the effort level when the request enables thinking.
+        let mut q = req(r#"{"messages":[{"role":"user","content":"hi"}],"chat_template_kwargs":{"enable_thinking":true}}"#);
+        q.default_effort(Some("low"));
+        assert_eq!((q.reasoning_effort.as_deref(), q.think), (Some("low"), Some(true)));
+    }
+
     /// `thinking` maps to the template's `enable_thinking`, both ways, and its budget to `thinking_budget`.
     #[test]
     fn thinking_turns_thinking_on_and_off() {
@@ -1238,6 +1408,153 @@ mod messages_tests {
         assert_eq!(mapped(r#","thinking":{"type":"enabled","budget_tokens":512}"#), (serde_json::json!(true), serde_json::json!(512)));
         assert_eq!(mapped(r#","thinking":{"type":"disabled"}"#), (serde_json::json!(false), serde_json::Value::Null));
         assert_eq!(mapped(""), (serde_json::Value::Null, serde_json::Value::Null));  // the server default
+    }
+
+    /// Interleaved text and image blocks in Anthropic `user` messages keep their original order.
+    #[test]
+    fn user_messages_preserve_text_and_image_order() {
+        let anth = |b: &str| super::chat_request(&messages_body(b.as_bytes()).unwrap()).unwrap();
+        let mark = crate::chat::IMAGE_MARK;
+
+        // Standard Anthropic vision order: image first, question second.
+        let q = anth(r#"{"model":"m","max_tokens":8,"messages":[{"role":"user","content":[
+            {"type":"image","source":{"type":"base64","media_type":"image/png","data":"AA=="}},
+            {"type":"text","text":"What is this?"}
+        ]}]}"#);
+        assert_eq!(q.messages[0].content, format!("{mark}\nWhat is this?"));
+        assert_eq!(q.messages[0].images, ["data:image/png;base64,AA=="]);
+
+        // Multi-image interleaved prompt: labels stay paired with their images; empty base64 is skipped.
+        let q = anth(r#"{"model":"m","max_tokens":8,"messages":[{"role":"user","content":[
+            {"type":"text","text":"Before:"},
+            {"type":"image","source":{"type":"base64","media_type":"image/png","data":"AA=="}},
+            {"type":"image","source":{"type":"base64","media_type":"image/png","data":""}},
+            {"type":"text","text":"After:"},
+            {"type":"image","source":{"type":"url","url":"https://example.com/b.png"}}
+        ]}]}"#);
+        assert_eq!(q.messages[0].content, format!("Before:\n{mark}\nAfter:\n{mark}"));
+        assert_eq!(q.messages[0].images, ["data:image/png;base64,AA==", "https://example.com/b.png"]);
+    }
+
+    /// Anthropic `tool_result` blocks keep image blocks in order alongside text and `is_error`, while
+    /// text-only results remain plain strings and non-URL image sources are still rejected by `chat_request`.
+    #[test]
+    fn tool_result_preserves_images_and_error_prefix() {
+        let mark = crate::chat::IMAGE_MARK;
+
+        let body = r#"{"model":"m","max_tokens":8,"messages":[
+            {"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"snap","input":{}}]},
+            {"role":"user","content":[
+                {"type":"tool_result","tool_use_id":"t1","content":[
+                    {"type":"text","text":"Screenshot:"},
+                    {"type":"image","source":{"type":"base64","media_type":"image/png","data":"AA=="}},
+                    {"type":"text","text":"Done"}
+                ]},
+                {"type":"tool_result","tool_use_id":"t2","is_error":true,"content":[
+                    {"type":"text","text":"failed"},
+                    {"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"BB=="}}
+                ]},
+                {"type":"tool_result","tool_use_id":"t3","is_error":true,"content":[
+                    {"type":"image","source":{"type":"url","url":"https://example.com/err.png"}}
+                ]},
+                {"type":"tool_result","tool_use_id":"t4","is_error":true,"content":[
+                    {"type":"text","text":"plain"}
+                ]}
+            ]}
+        ]}"#;
+        let translated = messages_body(body.as_bytes()).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&translated).unwrap();
+        assert!(v["messages"][4]["content"].is_string(), "text-only tool_result stays a string");
+
+        let q = super::chat_request(&translated).unwrap();
+        assert_eq!(q.messages[1].role, "tool");
+        assert_eq!(q.messages[1].content, format!("Screenshot:\n{mark}\nDone"));
+        assert_eq!(q.messages[1].images, ["data:image/png;base64,AA=="]);
+
+        assert_eq!(q.messages[2].content, format!("Error: failed\n{mark}"));
+        assert_eq!(q.messages[2].images, ["data:image/jpeg;base64,BB=="]);
+
+        assert_eq!(q.messages[3].content, format!("Error:\n{mark}"));
+        assert_eq!(q.messages[3].images, ["https://example.com/err.png"]);
+
+        assert_eq!(q.messages[4].content, "Error: plain");
+        assert!(q.messages[4].images.is_empty());
+
+        // Rendered prompt preserves one IMAGE_MARK per image across tool responses.
+        let rendered = crate::chat::Template::Xml.render(&q.messages, &[], false, false, true);
+        let n_imgs: usize = q.messages.iter().map(|m| m.images.len()).sum();
+        assert_eq!((n_imgs, rendered.matches(mark).count()), (3, 3));
+
+        // Security boundary: a local file path inside a tool_result image is still rejected.
+        let bad = messages_body(br#"{"model":"m","max_tokens":8,"messages":[{"role":"user","content":[
+            {"type":"tool_result","tool_use_id":"t1","content":[{"type":"image","source":{"type":"url","url":"/etc/hostname"}}]}
+        ]}]}"#).unwrap();
+        assert!(super::chat_request(&bad).is_err());
+    }
+
+    /// Plain text-only `assistant` turns (string or text blocks, with no `tool_use` or `thinking`)
+    /// stay in the translated conversation history.
+    #[test]
+    fn text_only_assistant_turns_are_preserved() {
+        let body = r#"{"model":"m","max_tokens":8,"messages":[
+            {"role":"user","content":"first"},
+            {"role":"assistant","content":"plain string reply"},
+            {"role":"user","content":"second"},
+            {"role":"assistant","content":[{"type":"text","text":"line 1"},{"type":"text","text":"line 2"}]},
+            {"role":"user","content":"third"}
+        ]}"#;
+        let q = super::chat_request(&messages_body(body.as_bytes()).unwrap()).unwrap();
+        let summary: Vec<_> = q.messages.iter().map(|m| (m.role.as_str(), m.content.as_str(), m.calls.len(), m.reasoning.as_deref())).collect();
+        assert_eq!(summary, [
+            ("user", "first", 0, None),
+            ("assistant", "plain string reply", 0, None),
+            ("user", "second", 0, None),
+            ("assistant", "line 1\nline 2", 0, None),
+            ("user", "third", 0, None),
+        ]);
+    }
+
+    /// A `user` turn mixing `tool_result` with surrounding text/image blocks preserves exact order.
+    #[test]
+    fn mixed_user_tool_result_preserves_surrounding_text_and_image_order() {
+        let mark = crate::chat::IMAGE_MARK;
+        let body = r#"{"model":"m","max_tokens":8,"messages":[
+            {"role":"assistant","content":[
+                {"type":"tool_use","id":"t1","name":"snap","input":{}},
+                {"type":"tool_use","id":"t2","name":"check","input":{}}
+            ]},
+            {"role":"user","content":[
+                {"type":"text","text":"Before:"},
+                {"type":"image","source":{"type":"base64","media_type":"image/png","data":"AA=="}},
+                {"type":"tool_result","tool_use_id":"t1","content":[
+                    {"type":"text","text":"Tool shot:"},
+                    {"type":"image","source":{"type":"base64","media_type":"image/png","data":"BB=="}}
+                ]},
+                {"type":"text","text":"Between"},
+                {"type":"tool_result","tool_use_id":"t2","content":"ok"},
+                {"type":"image","source":{"type":"url","url":"https://example.com/c.png"}},
+                {"type":"text","text":"After"}
+            ]}
+        ]}"#;
+        let q = super::chat_request(&messages_body(body.as_bytes()).unwrap()).unwrap();
+        let roles_and_text: Vec<_> = q.messages.iter().skip(1).map(|m| (m.role.as_str(), m.content.as_str())).collect();
+        assert_eq!(roles_and_text, [
+            ("user", format!("Before:\n{mark}").as_str()),
+            ("tool", format!("Tool shot:\n{mark}").as_str()),
+            ("user", "Between"),
+            ("tool", "ok"),
+            ("user", format!("{mark}\nAfter").as_str()),
+        ]);
+        let images: Vec<&str> = q.messages.iter().flat_map(|m| m.images.iter().map(String::as_str)).collect();
+        assert_eq!(images, ["data:image/png;base64,AA==", "data:image/png;base64,BB==", "https://example.com/c.png"]);
+        let rendered = crate::chat::Template::Xml.render(&q.messages, &[], false, false, true);
+        assert_eq!(rendered.matches(mark).count(), 3);
+        let p_before = rendered.find("Before:").unwrap();
+        let p_tool1 = rendered.find("Tool shot:").unwrap();
+        let p_between = rendered.find("Between").unwrap();
+        let p_tool2 = rendered.find("<tool_response>\nok\n</tool_response>").unwrap();
+        let p_after = rendered.find("After").unwrap();
+        assert!(p_before < p_tool1 && p_tool1 < p_between && p_between < p_tool2 && p_tool2 < p_after);
     }
 }
 

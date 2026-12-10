@@ -20,6 +20,20 @@ fn memory_ops_round_trip() {
     }
 }
 
+/// The device timer that balances `--prefill-cpu`'s CPU share reads back. Built for CUDA 13, cudarc reads it with
+/// cuEventElapsedTime_v2 (driver 570 and newer), which panicked on driver 550.
+#[test]
+fn device_timer_reads_back() {
+    for (bk, g) in common::backends() {
+        let Some(mut t) = g.device_timer().unwrap() else { continue };
+        let a = g.zeros::<f32>(1 << 20).unwrap();
+        g.memset(&a).unwrap();
+        t.stop().unwrap();
+        let d = t.elapsed().unwrap();
+        assert!(d < std::time::Duration::from_secs(10), "{bk}: {d:?}");
+    }
+}
+
 #[test]
 fn large_copies_round_trip() {
     for (bk, g) in common::backends() {
@@ -217,6 +231,44 @@ fn gemm_speed() {
                     println!("gemm_speed {bk} {rows}x{cols} n {n:2} {}: {us:7.1} us, {:5.0} GB/s", if flag == 0 { "plain  " } else { "batched" }, data.len() as f64 / us / 1e3);
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn pin_host_rw_dtoh_async_and_beside_active_roundtrip() {
+    for (bk, g) in common::backends() {
+        let len = 1 << 20; // 1 MiB (> RING_MIN so htod exercises host_is_pinned)
+        let src: Vec<u8> = (0..len).map(|i: usize| (i.wrapping_mul(31) ^ (i >> 8)) as u8).collect();
+        let mut dst = vec![0u8; len];
+        let pinned = g.pin_host_rw(&dst).unwrap();
+        if bk == "cuda" {
+            assert!(pinned, "cuda pin_host_rw must succeed on host Vec");
+            // Re-pinning the same range must hit the existing (addr, len) record without overflow or error.
+            assert!(g.pin_host_rw(&dst).unwrap());
+        }
+        let dev = g.alloc(len).unwrap();
+        // Exercise htod from the pinned rw buffer too (checks host_is_pinned on self.pinned).
+        g.htod(&dst, &dev, 0).unwrap();
+        g.htod(&src, &dev, 0).unwrap();
+        g.dtoh_async(&dev, 0, &mut dst).unwrap();
+        g.sync().unwrap();
+        assert_eq!(dst, src, "{bk} dtoh_async roundtrip mismatch");
+        g.unpin_host(&dst);
+
+        assert!(!g.beside_active(), "{bk} beside_active outside beside");
+        if g.beside_overlaps() {
+            g.beside(&mut || {
+                assert!(g.beside_active(), "{bk} beside_active in outer beside");
+                g.beside(&mut || {
+                    assert!(g.beside_active(), "{bk} beside_active in nested beside");
+                    Ok(())
+                })?;
+                assert!(g.beside_active(), "{bk} beside_active restored after nested beside");
+                Ok(())
+            }).unwrap();
+            g.beside_join().unwrap();
+            assert!(!g.beside_active(), "{bk} beside_active cleared after outer beside");
         }
     }
 }

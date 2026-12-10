@@ -35,6 +35,15 @@ impl<'a> Tensor<'a> {
         }
     }
 
+    /// Borrow the native F32 values when the mapped tensor needs no conversion.
+    pub(crate) fn as_f32(&self) -> Option<&'a [f32]> {
+        if self.ty != GgmlType::F32 || self.scale != 1.0 || !cfg!(target_endian = "little") { return None; }
+        // Safety: every bit pattern is a valid f32 and align_to checks the alignment of the middle slice.
+        let (prefix, values, _) = unsafe { self.data.align_to::<f32>() };
+        if !prefix.is_empty() { return None; }
+        values.get(..self.rows.checked_mul(self.cols)?)
+    }
+
     /// y[r] = row_r · x for all rows.
     pub fn matvec(&self, x: &[f32], y: &mut [f32]) {
         self.matvec_with(x, y, |w, x| w.iter().zip(x).map(|(a, b)| a * b).sum());
@@ -42,6 +51,14 @@ impl<'a> Tensor<'a> {
 
     fn matvec_with(&self, x: &[f32], y: &mut [f32], dot: fn(&[f32], &[f32]) -> f32) {
         assert_eq!((x.len(), y.len()), (self.cols, self.rows));
+        if let Some(w) = self.as_f32() {
+            return y.par_chunks_mut(16).enumerate().for_each(|(ci, ys)| {
+                for (k, yv) in ys.iter_mut().enumerate() {
+                    let r = ci * 16 + k;
+                    *yv = dot(&w[r * self.cols..(r + 1) * self.cols], x);
+                }
+            });
+        }
         y.par_chunks_mut(16).enumerate().for_each_init(|| vec![0f32; self.cols], |buf, (ci, ys)| {
             for (k, yv) in ys.iter_mut().enumerate() {
                 self.row(ci * 16 + k, buf);
@@ -73,6 +90,42 @@ impl<'a> Tensor<'a> {
         out.par_chunks_mut(self.rows).enumerate().for_each(|(t, ys)| {
             for (r, yv) in ys.iter_mut().enumerate() { *yv = by_row[r * n_tokens + t]; }
         });
+    }
+
+    /// `matmul` through the register-blocked `sgemm_nt` for 8 or more tokens (vision encoder on the CPU). It sums in
+    /// another order than `dot`, so the text model keeps `matmul`.
+    pub fn matmul_tiled(&self, x: &[f32], n_tokens: usize, out: &mut [f32]) {
+        assert_eq!((x.len(), out.len()), (n_tokens * self.cols, n_tokens * self.rows));
+        if n_tokens < 8 { return self.matmul(x, n_tokens, out); }
+        let n_threads = rayon::current_num_threads().max(1);
+        // Strip-mine weight rows so the decoded f32 band fits comfortably in L3 (~8-16 MB).
+        let r_band = ((4 << 20) / self.cols.max(1)).clamp(64, 1024);
+        let t_blk = (n_tokens.div_ceil(n_threads * 4)).clamp(16, 64);
+        let mut wf = vec![0f32; r_band.min(self.rows) * self.cols];
+        for r0 in (0..self.rows).step_by(r_band) {
+            let nr = (self.rows - r0).min(r_band);
+            let w_slice = &mut wf[..nr * self.cols];
+            w_slice.par_chunks_mut(self.cols).enumerate().for_each(|(r, dst)| self.row(r0 + r, dst));
+            out.par_chunks_mut(t_blk * self.rows).enumerate().for_each(|(bi, out_blk)| {
+                let t0 = bi * t_blk;
+                let mt = out_blk.len() / self.rows;
+                let x_blk = &x[t0 * self.cols..(t0 + mt) * self.cols];
+                // Tile `w` rows in L2-resident chunks of 64.
+                for rb in (0..nr).step_by(64) {
+                    let nb = (nr - rb).min(64);
+                    sgemm_nt(
+                        x_blk,
+                        &w_slice[rb * self.cols..(rb + nb) * self.cols],
+                        &mut out_blk[r0 + rb..],
+                        mt,
+                        nb,
+                        self.cols,
+                        self.rows,
+                        1.0,
+                    );
+                }
+            });
+        }
     }
 
     /// Rows belonging to expert `e` of an [cols, out, n_expert] tensor.
@@ -319,8 +372,27 @@ impl<'a> Weights<'a> {
     /// `n_layer` on: false if one of those has such a type, so that the model loads without MTP.
     /// Drop the LoRA-baked overrides and the heap copies they point into; synthesized `ssm_*` tensors stay.
     pub fn clear_baked(&mut self) {
-        for name in std::mem::take(&mut self.lora_baked) { self.built.remove(&name); }
+        for name in std::mem::take(&mut self.lora_baked) {
+            self.built.remove(&name);
+            if let Some(prefix) = name.strip_suffix(".attn_qkv_gate.weight")
+                && let Ok(orig) = self.get(&name)
+            {
+                self.split_qkv_gate(prefix, orig);
+            }
+        }
         self.baked.clear();
+    }
+
+    /// Re-slice a fused `blk.{il}.attn_qkv_gate.weight` view into `attn_qkv` and `attn_gate` (preserving their row split).
+    fn split_qkv_gate(&mut self, prefix: &str, qkvg: Tensor<'a>) {
+        let qkv_name = format!("{prefix}.attn_qkv.weight");
+        let gate_name = format!("{prefix}.attn_gate.weight");
+        let (Some(qkv), Some(gate)) = (self.built.get(&qkv_name), self.built.get(&gate_name)) else { return };
+        let (qkv_rows, gate_rows) = (qkv.rows, gate.rows);
+        if qkvg.rows != qkv_rows + gate_rows { return; }
+        let split_at = qkv_rows * qkvg.row_bytes();
+        self.built.insert(qkv_name, Tensor { rows: qkv_rows, data: &qkvg.data[..split_at], ..qkvg });
+        self.built.insert(gate_name, Tensor { rows: gate_rows, data: &qkvg.data[split_at..], ..qkvg });
     }
 
     pub fn bake_lora(&mut self, loras: &[crate::model::Lora]) -> anyhow::Result<()> {
@@ -374,6 +446,9 @@ impl<'a> Weights<'a> {
             self.baked.insert(name.clone(), bytes);
             self.built.insert(name.clone(), t);
             self.lora_baked.insert(name.clone());
+            if let Some(prefix) = name.strip_suffix(".attn_qkv_gate.weight") {
+                self.split_qkv_gate(prefix, t);
+            }
         }
         Ok(())
     }
@@ -400,6 +475,34 @@ fn madvise(p: usize, n: usize, advice: i32) {
 #[cfg(not(target_os = "linux"))]
 fn madvise(_: usize, _: usize, _: i32) {}
 
+/// `STRATA_MLOCK_EXPERTS` set and not "0". Linux only: elsewhere `mlock` is a no-op, and on Windows the expert pages
+/// registered with the device then failed their staging copies (CUDA_ERROR_INVALID_VALUE in a long prefill, #263).
+pub fn mlock_experts_asked() -> bool {
+    std::env::var_os("STRATA_MLOCK_EXPERTS").is_some_and(|v| v != "0")
+}
+pub fn mlock_experts_on() -> bool { cfg!(target_os = "linux") && mlock_experts_asked() }
+
+/// Pins mapped pages in RAM (`mlock`): the kernel cannot reclaim them, so memory pressure leaves them in place and a
+/// prompt that streams them does not fault them back in. Returns 0, or -1 with the errno in
+/// `std::io::Error::last_os_error()` (`ENOMEM` when the pages would exceed the `ulimit -l` locked-memory limit). The
+/// lock lasts until the process exits or `munlock` releases it. A no-op elsewhere.
+#[cfg(target_os = "linux")]
+pub fn mlock(p: usize, n: usize) -> i32 {
+    unsafe extern "C" { fn mlock(addr: *mut std::ffi::c_void, len: usize) -> i32; }
+    unsafe { mlock(p as *mut _, n) }
+}
+#[cfg(not(target_os = "linux"))]
+pub fn mlock(_: usize, _: usize) -> i32 { 0 }
+
+/// Releases an `mlock`.
+#[cfg(target_os = "linux")]
+pub fn munlock(p: usize, n: usize) {
+    unsafe extern "C" { fn munlock(addr: *const std::ffi::c_void, len: usize) -> i32; }
+    unsafe { munlock(p as *const _, n); }
+}
+#[cfg(not(target_os = "linux"))]
+pub fn munlock(_: usize, _: usize) {}
+
 /// Windows counts the file pages a process has touched as its memory, so a model on the card looked loaded twice in
 /// Task Manager. Emptying the working set after the upload leaves the pages in the file cache; the ones the CPU still
 /// reads come back on use (issue #100).
@@ -416,18 +519,45 @@ pub fn trim_working_set() {
 
 /// Starts reading mapped bytes p..p + n into the page cache without waiting (MADV_WILLNEED).
 pub fn will_need(p: usize, n: usize) {
+    // Windows has no madvise: PrefetchVirtualMemory (Windows 8+) queues the reads of the whole range at once. Without
+    // it the model on a hard disk was read a page fault at a time while it decoded.
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct Range { va: usize, n: usize }
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> isize;
+            fn PrefetchVirtualMemory(p: isize, count: usize, ranges: *const Range, flags: u32) -> i32;
+        }
+        let r = Range { va: p & !4095, n: p + n - (p & !4095) };
+        unsafe { PrefetchVirtualMemory(GetCurrentProcess(), 1, &r, 0) };
+    }
     // One call reads at most one readahead window and silently skips the rest of its range (16 MB steps on a 4 MB
     // window read 25% of a file). The window is read_ahead_kb, 128 KB unless the system or the file system raised it.
-    let (mut a, end) = (p & !4095, p + n);
-    while a < end {
-        let l = (end - a).min(128 << 10);
-        madvise(a, l, 3);
-        a += l;
+    #[cfg(not(windows))]
+    {
+        let (mut a, end) = (p & !4095, p + n);
+        while a < end {
+            let l = (end - a).min(128 << 10);
+            madvise(a, l, 3);
+            a += l;
+        }
     }
 }
 
 /// Bytes of the GGUF files this process has mapped now.
 static MAPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Cached host RAM budget (total RAM capped by available RAM at first check, read once before model pages load).
+pub(crate) fn ram_budget() -> Option<u64> {
+    static RAM: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *RAM.get_or_init(|| crate::memory::total_ram().map(|t| crate::memory::available_ram().map_or(t, |a| a.min(t))))
+}
+
+/// Bytes of the non-PLE GGUF files this process has mapped now.
+pub fn mapped_bytes() -> u64 {
+    MAPPED.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Whether the mapped model files fit in RAM with 4 GiB to spare: then their pages stay in the page cache (`cold` is
 /// a no-op) and `preload` reads them. RAM is the total, or less what other programs hold when that is known (read
@@ -437,11 +567,7 @@ pub fn fits_ram() -> bool {
     match std::env::var("STRATA_PRELOAD").ok().as_deref() {
         Some("0") => false,
         Some(_) => true,
-        None => {
-            static RAM: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
-            let ram = *RAM.get_or_init(|| crate::memory::total_ram().map(|t| crate::memory::available_ram().map_or(t, |a| a.min(t))));
-            ram.is_some_and(|t| MAPPED.load(std::sync::atomic::Ordering::Relaxed) + (4 << 30) <= t)
-        }
+        None => ram_budget().is_some_and(|t| mapped_bytes().saturating_add(4 << 30) <= t),
     }
 }
 
@@ -451,6 +577,11 @@ pub fn fits_ram() -> bool {
 /// touched. `STRATA_PRELOAD=1` reads it ahead all the same.
 pub fn net_fs(path: &std::path::Path) -> bool {
     if std::env::var_os("STRATA_PRELOAD").is_some() { return false; }
+    is_net_fs(path)
+}
+
+/// Pure network-filesystem check from `/proc/self/mountinfo`, ignoring `STRATA_PRELOAD`.
+pub fn is_net_fs(path: &std::path::Path) -> bool {
     let (Ok(p), Ok(mounts)) = (path.canonicalize(), std::fs::read_to_string("/proc/self/mountinfo")) else { return false };
     net_fs_in(&p, &mounts)
 }
@@ -503,9 +634,8 @@ pub fn warn_compressed_fs(path: &std::path::Path) {
     if fits_ram() || ONCE.is_completed() { return; }
     let (Ok(p), Ok(m)) = (path.canonicalize(), std::fs::read_to_string("/proc/self/mountinfo")) else { return };
     if btrfs_compressed_in(&p, &m) && !uncompressed_file(&p) {
-        ONCE.call_once(|| crate::say!("note: {} is on a btrfs mount with compression and the model does not fit in RAM, so \
-            every page read again from the drive is decompressed first (about 2x the CPU expert time in issue #168). Copy it into a \
-            folder with `chattr +m` (no compression) or `chattr +C` (no copy-on-write), or onto another file system.", path.display()));
+        ONCE.call_once(|| crate::say!("note: {} is on a btrfs mount with compression and does not fit in RAM, so reading it from the drive is slow. \
+            Copy it into a folder with `chattr +m` or `chattr +C`, or onto another file system.", path.display()));
     }
 }
 
@@ -618,14 +748,35 @@ fn direct_rows_read_what_the_file_holds() {
     std::fs::remove_file(&path).ok();
 }
 
+#[cfg(test)]
+thread_local! {
+    /// `(total_calls, read_calls, started_reads)` recorded by `preload` on the current thread.
+    static THREAD_PRELOAD: std::cell::Cell<(usize, usize, usize)> = const { std::cell::Cell::new((0, 0, 0)) };
+}
+
+#[cfg(test)]
+pub(crate) fn thread_preload_counts() -> (usize, usize, usize) {
+    THREAD_PRELOAD.with(std::cell::Cell::get)
+}
+
 /// Counts a newly mapped model file; with `read`, when the files fit in RAM (`fits_ram`), a background thread starts
 /// reading it into the page cache, so experts that run on the CPU do not wait for the drive on their first use
 /// (issue #49).
 pub fn preload(b: &[u8], read: bool) {
+    #[cfg(test)]
+    THREAD_PRELOAD.with(|c| {
+        let (total, reads, starts) = c.get();
+        c.set((total + 1, reads + usize::from(read), starts));
+    });
     MAPPED.fetch_add(b.len() as u64, std::sync::atomic::Ordering::Relaxed);
     let (p, n) = (b.as_ptr() as usize, b.len());
     // The thread holds no borrow: MADV_WILLNEED on a range unmapped in the meantime fails without a fault.
     if read && fits_ram() {
+        #[cfg(test)]
+        THREAD_PRELOAD.with(|c| {
+            let (total, reads, starts) = c.get();
+            c.set((total, reads, starts + 1));
+        });
         PRELOADING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         std::thread::spawn(move || {
             // One reader per CPU, taking 2 MB pieces in file order. A page cache page lands on the NUMA node of the
@@ -668,6 +819,16 @@ pub fn cold(b: &[u8]) {
     if e > a { madvise(a, e - a, if std::env::var_os("STRATA_COLD_KEEP").is_some() { 20 } else { 4 }); }
 }
 
+/// MADV_RANDOM on a mapped table read a few scattered rows at a time (the n-gram table): a page fault then reads its
+/// page, not a readahead window. With the window each 96-byte row of a 15 GB table brought ~88 KB into the page
+/// cache, so a long prompt filled GBs of it and pushed out the experts that decode reads from the host.
+/// Nothing when the model fits in RAM (`fits_ram`).
+pub fn random_access(b: &[u8]) {
+    if fits_ram() { return; }
+    let (a, e) = ((b.as_ptr() as usize + 4095) & !4095, (b.as_ptr() as usize + b.len()) & !4095);
+    if e > a { madvise(a, e - a, 1); }
+}
+
 /// `cold` for weights a VRAM copy now serves: MADV_PAGEOUT drops the pages from the page cache too, so a model
 /// larger than RAM keeps room there for the experts it still reads from the host. STRATA_NO_PAGEOUT turns it off.
 pub fn drop_cached(b: &[u8]) {
@@ -707,6 +868,244 @@ pub fn dot(a: &[f32], b: &[f32]) -> f32 {
     acc.iter().sum::<f32>() + tail
 }
 
+/// Register-blocked `out[t * out_stride + r] = scale * dot(x[t], w[r])` for `t in 0..m`, `r in 0..n`
+/// (`x` is `[m][k]`, `w` is `[n][k]`). Dispatches to AVX-512F (`4x4`) or AVX2+FMA (`3x3`) on x86_64.
+pub fn sgemm_nt(x: &[f32], w: &[f32], out: &mut [f32], m: usize, n: usize, k: usize, out_stride: usize, scale: f32) {
+    if m == 0 || n == 0 { return; }
+    let x_need = m.checked_mul(k).expect("sgemm_nt: m * k overflow");
+    let w_need = n.checked_mul(k).expect("sgemm_nt: n * k overflow");
+    assert!(x.len() >= x_need, "sgemm_nt: x len {} < m * k ({})", x.len(), x_need);
+    assert!(w.len() >= w_need, "sgemm_nt: w len {} < n * k ({})", w.len(), w_need);
+    assert!(out_stride >= n, "sgemm_nt: out_stride {out_stride} < n {n}");
+    let out_need = (m - 1).checked_mul(out_stride).and_then(|o| o.checked_add(n)).expect("sgemm_nt: out index overflow");
+    assert!(out.len() >= out_need, "sgemm_nt: out len {} < required {}", out.len(), out_need);
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::arch::is_x86_feature_detected!("avx512f") {
+            // SAFETY: avx512f checked above.
+            unsafe { sgemm_nt_avx512(x, w, out, m, n, k, out_stride, scale); }
+            return;
+        }
+        if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
+            // SAFETY: avx2 + fma checked above.
+            unsafe { sgemm_nt_avx2(x, w, out, m, n, k, out_stride, scale); }
+            return;
+        }
+    }
+    sgemm_nt_scalar(x, w, out, m, n, k, out_stride, scale);
+}
+
+fn sgemm_nt_scalar(x: &[f32], w: &[f32], out: &mut [f32], m: usize, n: usize, k: usize, out_stride: usize, scale: f32) {
+    for t in 0..m {
+        let xt = &x[t * k..(t + 1) * k];
+        let o = &mut out[t * out_stride..t * out_stride + n];
+        for r in 0..n {
+            o[r] = dot(xt, &w[r * k..(r + 1) * k]) * scale;
+        }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f")]
+unsafe fn sgemm_nt_avx512(x: &[f32], w: &[f32], out: &mut [f32], m: usize, n: usize, k: usize, out_stride: usize, scale: f32) {
+    use std::arch::x86_64::*;
+    let k16 = k & !15;
+    let mut t = 0;
+    while t + 4 <= m {
+        let xp = [
+            unsafe { x.as_ptr().add(t * k) },
+            unsafe { x.as_ptr().add((t + 1) * k) },
+            unsafe { x.as_ptr().add((t + 2) * k) },
+            unsafe { x.as_ptr().add((t + 3) * k) },
+        ];
+        let mut r = 0;
+        while r + 4 <= n {
+            let wp = [
+                unsafe { w.as_ptr().add(r * k) },
+                unsafe { w.as_ptr().add((r + 1) * k) },
+                unsafe { w.as_ptr().add((r + 2) * k) },
+                unsafe { w.as_ptr().add((r + 3) * k) },
+            ];
+            let mut c = [[_mm512_setzero_ps(); 4]; 4];
+            let mut p = 0;
+            while p < k16 {
+                let w0 = unsafe { _mm512_loadu_ps(wp[0].add(p)) };
+                let w1 = unsafe { _mm512_loadu_ps(wp[1].add(p)) };
+                let w2 = unsafe { _mm512_loadu_ps(wp[2].add(p)) };
+                let w3 = unsafe { _mm512_loadu_ps(wp[3].add(p)) };
+                for ti in 0..4 {
+                    let xv = unsafe { _mm512_loadu_ps(xp[ti].add(p)) };
+                    c[ti][0] = _mm512_fmadd_ps(xv, w0, c[ti][0]);
+                    c[ti][1] = _mm512_fmadd_ps(xv, w1, c[ti][1]);
+                    c[ti][2] = _mm512_fmadd_ps(xv, w2, c[ti][2]);
+                    c[ti][3] = _mm512_fmadd_ps(xv, w3, c[ti][3]);
+                }
+                p += 16;
+            }
+            let mut rem = [[0f32; 4]; 4];
+            if p + 8 <= k {
+                let w0 = unsafe { _mm256_loadu_ps(wp[0].add(p)) };
+                let w1 = unsafe { _mm256_loadu_ps(wp[1].add(p)) };
+                let w2 = unsafe { _mm256_loadu_ps(wp[2].add(p)) };
+                let w3 = unsafe { _mm256_loadu_ps(wp[3].add(p)) };
+                for ti in 0..4 {
+                    let xv = unsafe { _mm256_loadu_ps(xp[ti].add(p)) };
+                    let h = |v: __m256| -> f32 {
+                        let lo = _mm256_castps256_ps128(v);
+                        let hi = _mm256_extractf128_ps(v, 1);
+                        let s = _mm_add_ps(lo, hi);
+                        let sh = _mm_movehdup_ps(s);
+                        let s = _mm_add_ps(s, sh);
+                        _mm_cvtss_f32(_mm_add_ss(s, _mm_movehl_ps(sh, s)))
+                    };
+                    rem[ti][0] = h(_mm256_mul_ps(xv, w0));
+                    rem[ti][1] = h(_mm256_mul_ps(xv, w1));
+                    rem[ti][2] = h(_mm256_mul_ps(xv, w2));
+                    rem[ti][3] = h(_mm256_mul_ps(xv, w3));
+                }
+                p += 8;
+            }
+            for ti in 0..4 {
+                for rj in 0..4 {
+                    let mut sum = _mm512_reduce_add_ps(c[ti][rj]) + rem[ti][rj];
+                    for q in p..k {
+                        sum += unsafe { *xp[ti].add(q) * *wp[rj].add(q) };
+                    }
+                    out[(t + ti) * out_stride + r + rj] = sum * scale;
+                }
+            }
+            r += 4;
+        }
+        while r < n {
+            let wp = unsafe { w.as_ptr().add(r * k) };
+            let mut c = [_mm512_setzero_ps(); 4];
+            let mut p = 0;
+            while p < k16 {
+                let wv = unsafe { _mm512_loadu_ps(wp.add(p)) };
+                for ti in 0..4 {
+                    c[ti] = _mm512_fmadd_ps(unsafe { _mm512_loadu_ps(xp[ti].add(p)) }, wv, c[ti]);
+                }
+                p += 16;
+            }
+            for ti in 0..4 {
+                let mut sum = _mm512_reduce_add_ps(c[ti]);
+                for q in k16..k { sum += unsafe { *xp[ti].add(q) * *wp.add(q) }; }
+                out[(t + ti) * out_stride + r] = sum * scale;
+            }
+            r += 1;
+        }
+        t += 4;
+    }
+    while t < m {
+        let xp = unsafe { x.as_ptr().add(t * k) };
+        let mut r = 0;
+        while r + 4 <= n {
+            let wp = [
+                unsafe { w.as_ptr().add(r * k) },
+                unsafe { w.as_ptr().add((r + 1) * k) },
+                unsafe { w.as_ptr().add((r + 2) * k) },
+                unsafe { w.as_ptr().add((r + 3) * k) },
+            ];
+            let mut c = [_mm512_setzero_ps(); 4];
+            let mut p = 0;
+            while p < k16 {
+                let xv = unsafe { _mm512_loadu_ps(xp.add(p)) };
+                for rj in 0..4 { c[rj] = _mm512_fmadd_ps(xv, unsafe { _mm512_loadu_ps(wp[rj].add(p)) }, c[rj]); }
+                p += 16;
+            }
+            for rj in 0..4 {
+                let mut sum = _mm512_reduce_add_ps(c[rj]);
+                for q in k16..k { sum += unsafe { *xp.add(q) * *wp[rj].add(q) }; }
+                out[t * out_stride + r + rj] = sum * scale;
+            }
+            r += 4;
+        }
+        while r < n {
+            out[t * out_stride + r] = dot(&x[t * k..(t + 1) * k], &w[r * k..(r + 1) * k]) * scale;
+            r += 1;
+        }
+        t += 1;
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+unsafe fn sgemm_nt_avx2(x: &[f32], w: &[f32], out: &mut [f32], m: usize, n: usize, k: usize, out_stride: usize, scale: f32) {
+    use std::arch::x86_64::*;
+    #[target_feature(enable = "avx2")]
+    unsafe fn hsum256(v: __m256) -> f32 {
+        let hi = _mm256_extractf128_ps(v, 1);
+        let lo = _mm256_castps256_ps128(v);
+        let s = _mm_add_ps(lo, hi);
+        let shuf = _mm_movehdup_ps(s);
+        let s = _mm_add_ps(s, shuf);
+        let shuf = _mm_movehl_ps(shuf, s);
+        _mm_cvtss_f32(_mm_add_ss(s, shuf))
+    }
+    let k8 = k & !7;
+    let mut t = 0;
+    while t + 3 <= m {
+        let xp = [
+            unsafe { x.as_ptr().add(t * k) },
+            unsafe { x.as_ptr().add((t + 1) * k) },
+            unsafe { x.as_ptr().add((t + 2) * k) },
+        ];
+        let mut r = 0;
+        while r + 3 <= n {
+            let wp = [
+                unsafe { w.as_ptr().add(r * k) },
+                unsafe { w.as_ptr().add((r + 1) * k) },
+                unsafe { w.as_ptr().add((r + 2) * k) },
+            ];
+            let mut c = [[_mm256_setzero_ps(); 3]; 3];
+            let mut p = 0;
+            while p < k8 {
+                let w0 = unsafe { _mm256_loadu_ps(wp[0].add(p)) };
+                let w1 = unsafe { _mm256_loadu_ps(wp[1].add(p)) };
+                let w2 = unsafe { _mm256_loadu_ps(wp[2].add(p)) };
+                for ti in 0..3 {
+                    let xv = unsafe { _mm256_loadu_ps(xp[ti].add(p)) };
+                    c[ti][0] = _mm256_fmadd_ps(xv, w0, c[ti][0]);
+                    c[ti][1] = _mm256_fmadd_ps(xv, w1, c[ti][1]);
+                    c[ti][2] = _mm256_fmadd_ps(xv, w2, c[ti][2]);
+                }
+                p += 8;
+            }
+            for ti in 0..3 {
+                for rj in 0..3 {
+                    let mut sum = unsafe { hsum256(c[ti][rj]) };
+                    for q in k8..k { sum += unsafe { *xp[ti].add(q) * *wp[rj].add(q) }; }
+                    out[(t + ti) * out_stride + r + rj] = sum * scale;
+                }
+            }
+            r += 3;
+        }
+        while r < n {
+            let wp = unsafe { w.as_ptr().add(r * k) };
+            let mut c = [_mm256_setzero_ps(); 3];
+            let mut p = 0;
+            while p < k8 {
+                let wv = unsafe { _mm256_loadu_ps(wp.add(p)) };
+                for ti in 0..3 { c[ti] = _mm256_fmadd_ps(unsafe { _mm256_loadu_ps(xp[ti].add(p)) }, wv, c[ti]); }
+                p += 8;
+            }
+            for ti in 0..3 {
+                let mut sum = unsafe { hsum256(c[ti]) };
+                for q in k8..k { sum += unsafe { *xp[ti].add(q) * *wp.add(q) }; }
+                out[(t + ti) * out_stride + r] = sum * scale;
+            }
+            r += 1;
+        }
+        t += 3;
+    }
+    while t < m {
+        for r in 0..n {
+            out[t * out_stride + r] = dot(&x[t * k..(t + 1) * k], &w[r * k..(r + 1) * k]) * scale;
+        }
+        t += 1;
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn nocow_file_counts_as_uncompressed() {
@@ -721,4 +1120,36 @@ fn nocow_file_counts_as_uncompressed() {
     std::fs::remove_dir_all(&d).ok();
     assert!(!plain);
     if set { assert!(after) }
+}
+
+#[test]
+fn sgemm_nt_matches_scalar_for_odd_shapes() {
+    for (m, n, k) in [(19, 23, 72), (17, 13, 37), (64, 65, 1152)] {
+        let x: Vec<f32> = (0..m * k).map(|i| ((i * 19 + 1) % 71) as f32 * 0.02 - 0.7).collect();
+        let w: Vec<f32> = (0..n * k).map(|i| ((i * 29 + 3) % 67) as f32 * 0.02 - 0.6).collect();
+        let mut got = vec![0f32; m * n];
+        let mut expected = vec![0f32; m * n];
+        sgemm_nt(&x, &w, &mut got, m, n, k, n, 0.25);
+        sgemm_nt_scalar(&x, &w, &mut expected, m, n, k, n, 0.25);
+        let max_err = got.iter().zip(&expected).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+        assert!(max_err < 1e-4, "({m},{n},{k}): max_err = {max_err}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "sgemm_nt:")]
+fn sgemm_nt_rejects_short_input_slice() {
+    let x = vec![0f32; 4];
+    let w = vec![0f32; 16];
+    let mut out = vec![0f32; 16];
+    sgemm_nt(&x, &w, &mut out, 4, 4, 4, 4, 1.0);
+}
+
+#[test]
+#[should_panic(expected = "sgemm_nt:")]
+fn sgemm_nt_rejects_short_output_slice() {
+    let x = vec![0f32; 16];
+    let w = vec![0f32; 16];
+    let mut out = vec![0f32; 10];
+    sgemm_nt(&x, &w, &mut out, 4, 4, 4, 4, 1.0);
 }
