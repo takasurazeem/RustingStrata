@@ -1,3 +1,5 @@
+> **Archived (Dec 11 2026).** This RTX 3090 fork is no longer maintained. On the same card, with the same Qwen4-35B-A3B UD-Q4_K_XL file, 384k context and images on, [Strata](https://github.com/Niko1221/Strata) 0.2.29 matched this fork on short requests (150 / 127 / 149 tok/s against 148 / 126 / 143) and read a 359k-token prompt at 2,917 tok/s with 102 tok/s generation, against 890 and 77 tok/s here at 400k. The results and write-ups in [docs/rtx3090](docs/rtx3090/RTX3090.md) stay as a record.
+
 # RustingStrata
 
 [![Reviewed by Aletheore](https://img.shields.io/badge/Reviewed%20by-Aletheore-16140F)](https://aletheore.com)
